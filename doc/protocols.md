@@ -266,8 +266,9 @@ struct pam_conv {
   `background.fill`/`fit`/`center`, dim overlay, alternate palette/font/seconds-clock and all
   preview states (unlock/typing/checking/failed/caps/suspend/shutdown/logout/reboot/minimal)
   were rendered and visually inspected; 18 PNGs + pixel/layout assertions pass
-  (`tools/visual_check.sh`). The redesigned layout (block-ASCII clock, date, `< action >`
-  selector, fixed login, unlock-only password, footer hints/layout) was verified live in
+  (`tools/visual_check.sh`). 30 unit tests cover the keymap-EOF mmap fix as well. The
+  redesigned layout (block-ASCII clock, date, `< action >` selector, fixed login,
+  unlock-only password, footer hints/layout) was verified live in
   nested sway: arrow-key action cycling hides the password row on non-unlock actions, and
   the safe logout test (`swaymsg exit`) exited only the nested sway while the outer session
   stayed alive.

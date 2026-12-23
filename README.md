@@ -194,11 +194,11 @@ zig test tools/zig_probe.zig       # Zig 0.17 std API probe
 
 ## Testing and visual verification
 
-* `zig build test --summary all` — 29 unit tests: config/ZON, password editing/UTF-8,
+* `zig build test --summary all` — 30 unit tests: config/ZON, password editing/UTF-8,
   action selector cycling/confirmation, clock/date + tick scheduling, preview states, row
   model, background scaling math, xkbcommon wrapper safety, PAM conversation/mapping/zeroing,
-  Wayland wire encoding, palette and Cairo render layout/pixel assertions (font-dependent
-  assertions are skipped automatically in font-less sandboxes).
+  Wayland wire encoding, keymap-EOF mmap loading, palette and Cairo render layout/pixel
+  assertions (font-dependent assertions are skipped automatically in font-less sandboxes).
 * `tools/visual_check.sh` — renders the 18-image preview matrix (states including every
   action × sizes × scales × alternate theme/font/seconds-clock × wallpaper fill/fit/center/dim)
   into `zig-out/preview/` and runs ImageMagick pixel/layout checks (dimensions, corner colors,

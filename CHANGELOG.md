@@ -28,14 +28,17 @@
   zeroed fixed password buffers, no secret logging.
 - xkbcommon input using the compositor keymap: UTF-8 text, Backspace, Enter/KP_Enter, Escape,
   Left/Right action selection, Ctrl+U/Ctrl+W, Caps Lock state, active layout name, compositor
-  key-repeat events.
+  key-repeat events. The keymap fd is mapped with `mmap` (its shared file offset is at EOF on
+  real sway, so `read()` returns 0 and would leave the lock screen deaf); regression test
+  added. `tools/nested_check.sh` never uses global `pgrep`/`pkill` and only kills its own
+  nested sway PID.
 - Drop-in workflow: `-f/--daemonize` returns 0 only after `locked`, `--ready-fd` writes a
   newline at that point; `contrib/zwaylocky-blur` keeps the grim + ImageMagick blur +
   already-locked guard workflow; sway/swayidle snippets in README.
 - Developer/testing: `--preview` offscreen PNG renderer (states unlock/typing/checking/failed/
   caps/suspend/shutdown/logout/reboot/minimal), `tools/visual_check.sh` (18-image matrix +
   pixel/layout checks), `tools/nested_check.sh` (safe nested-sway live test + screenshot),
-  `--pam-confdir` unlock testing with `pam_permit.so`; 29 unit tests. Nested live tests also
+  `--pam-confdir` unlock testing with `pam_permit.so`; 30 unit tests. Nested live tests also
   verified action cycling and safe logout execution.
 - Nix: flake package (ReleaseSafe), devShell, NixOS module (`programs.zwaylocky.enable` +
   `security.pam.services.zwaylocky`), pinned `flake.lock`; `nix build .` passes.

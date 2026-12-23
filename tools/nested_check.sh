@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Safe live test: start a nested sway, lock it with zwaylocky -f inside, verify
-# the ready-fd ordering, second-instance denial and capture a host screenshot.
-# Never touches the real session's lock state. Uses --pam-service (default:
-# swaylock, which exists on NixOS with programs.sway; set ZWAYLOCKY_PAM_SERVICE
-# and ZWAYLOCKY_PAM_CONFDIR to override).
+# the ready-fd ordering, daemonize parent exit and second-instance denial, and
+# capture a host screenshot.
+#
+# Safety: only the nested sway process started here is ever killed; this script
+# never uses pgrep/pkill and must never be pointed at the real session.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,7 +14,7 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     echo "nested_check: skipped (no WAYLAND_DISPLAY)"
     exit 0
 fi
-for tool in sway swaymsg grim; do
+for tool in sway grim; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "nested_check: skipped ($tool not found)"
         exit 0
@@ -42,13 +43,9 @@ CONFIG
 
 ( sway -c "$out/config" > "$out/sway.log" 2>&1 & echo $! > "$out/sway.pid" )
 sway_pid=$(cat "$out/sway.pid")
-child_pid=""
 cleanup() {
-    if [ -n "$child_pid" ] && kill -0 "$child_pid" 2>/dev/null; then
-        kill "$sway_pid" 2>/dev/null || true
-        for _ in $(seq 1 30); do kill -0 "$child_pid" 2>/dev/null || break; sleep 0.1; done
-        if kill -0 "$child_pid" 2>/dev/null; then kill "$child_pid" 2>/dev/null || true; fi
-    fi
+    # Only ever kill the nested compositor we started; the daemonized locker
+    # exits by itself when its nested Wayland connection closes.
     kill "$sway_pid" 2>/dev/null || true
     wait "$sway_pid" 2>/dev/null || true
 }
@@ -82,13 +79,13 @@ if ! grep -q 'session locked' "$out/lock.log"; then
     cat "$out/lock.log" 2>/dev/null || true
     exit 1
 fi
-child_pid=$(pgrep -n -x zwaylocky || true)
-if [ -z "$child_pid" ]; then
-    echo "nested_check: FAILED: daemon child not running after locked"
+if ! grep -q 'layout=English (US)' "$out/lock.log"; then
+    echo "nested_check: FAILED: compositor keymap did not load (layout indicator missing)"
+    cat "$out/lock.log" 2>/dev/null || true
     exit 1
 fi
 wl_display=$(cat "$out/wl_display")
-echo "nested_check: locked (display $wl_display, child pid $child_pid)"
+echo "nested_check: locked (display $wl_display)"
 
 # Second instance against the already-locked nested compositor must be denied.
 set +e
@@ -103,13 +100,11 @@ fi
 echo "nested_check: second instance denied (exit $second_rc)"
 
 # Capture a real screenshot of the nested lock screen from the host session.
-if [ -f "$out/wl_display" ]; then
-    sleep 0.3
-    if grim "$out/nested-lock.png" 2>/dev/null; then
-        echo "nested_check: screenshot zig-out/live/nested-lock.png"
-    else
-        echo "nested_check: warning: host grim failed (no screenshot)"
-    fi
+sleep 0.3
+if grim "$out/nested-lock.png" 2>/dev/null; then
+    echo "nested_check: screenshot zig-out/live/nested-lock.png"
+else
+    echo "nested_check: warning: host grim failed (no screenshot)"
 fi
 
 echo "nested_check: OK (inspect $out/nested-lock.png and $out/lock.log)"

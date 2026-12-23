@@ -97,7 +97,7 @@ PATH (as i3status-zig does).
 ```sh
 zig build                          # Debug build -> zig-out/bin/zwaylocky (development loop)
 zig build run -- --version         # build and run
-zig build test --summary all       # 29 unit tests (use --summary all to see counts)
+zig build test --summary all       # 30 unit tests (use --summary all to see counts)
 zig test tools/zig_probe.zig       # verify Zig 0.17 std APIs used by the project
 zig fmt --check src build.zig tools # must pass before committing
 
@@ -160,6 +160,14 @@ The project has a first-class testing + visual phase (details in `doc/plan.md`):
   on non-unlock actions), safe logout action (`swaymsg exit` exits only the nested sway),
   `pam_permit` confdir unlock + clean exit. Never press Enter on suspend/shutdown/reboot in a
   live session unless you intend to suspend/power off/reboot it.
+* **Never manage test lockers with global `pgrep`/`pkill`.** A previous test matched the real
+  session's zwaylocky with `pgrep -n -x zwaylocky` and killed it while locked, leaving the
+  session in sway's permanent blank/red lock fallback. `tools/nested_check.sh` now only kills
+  the nested sway PID it started itself. Record PIDs explicitly (e.g. write `$$` before
+  `exec zwaylocky` in a nested exec script) and never target the real session from a test.
+* **Keymap fd gotcha**: compositor keymap memfds are at EOF; load with `mmap`, not `read()`
+  (see `doc/zig-0.17.md` `Keymap fd is at EOF`). A dead keymap makes the lock screen ignore
+  all keys while staying locked.
 * **Real session only in M5**, with the user present, after nested tests and previews pass.
   Never kill a locked client on the real session; remember `ext-session-lock-v1` keeps the
   session locked if the client dies. Recovery: switch VT / restart the compositor. Real

@@ -168,6 +168,27 @@ fn closeFd(fd: std.posix.fd_t) void {
     _ = linux.close(fd);
 }
 
+/// Maps a compositor keymap fd and copies it into a NUL-terminated buffer.
+/// The passed memfd's shared file offset is often at EOF (the compositor just
+/// wrote the keymap), so read() returns 0; mmap ignores the file offset.
+fn readKeymapMapAlloc(gpa: std.mem.Allocator, fd: std.posix.fd_t, size: u32) ![:0]u8 {
+    const len: usize = @intCast(size);
+    const map = try std.posix.mmap(
+        null,
+        len,
+        .{ .READ = true },
+        .{ .TYPE = .PRIVATE },
+        fd,
+        0,
+    );
+    defer std.posix.munmap(map);
+    const buf = try gpa.alloc(u8, len + 1);
+    errdefer gpa.free(buf);
+    @memcpy(buf[0..len], map[0..len]);
+    buf[len] = 0;
+    return buf[0..len :0];
+}
+
 pub const Display = struct {
     io: Io,
     gpa: std.mem.Allocator,
@@ -245,25 +266,8 @@ pub const Display = struct {
     fn loadKeymapFd(self: *Display, fd: std.posix.fd_t, format: u32, size: u32) void {
         defer closeFd(fd);
         if (format != 1 or size == 0 or size > 2 * 1024 * 1024) return;
-        // The compositor passes a memfd whose shared file offset is usually at
-        // EOF (it just wrote the keymap); read() would return 0. Map the fd
-        // instead, which ignores the file offset, then copy into a NUL-terminated
-        // buffer for xkbcommon.
-        const map_len: usize = @intCast(size);
-        const map = std.posix.mmap(
-            null,
-            map_len,
-            .{ .READ = true },
-            .{ .TYPE = .PRIVATE },
-            fd,
-            0,
-        ) catch return;
-        defer std.posix.munmap(map);
-        const buf = self.gpa.alloc(u8, map_len + 1) catch return;
-        defer self.gpa.free(buf);
-        @memcpy(buf[0..map_len], map[0..map_len]);
-        buf[map_len] = 0;
-        const text: [:0]u8 = buf[0..map_len :0];
+        const text = readKeymapMapAlloc(self.gpa, fd, size) catch return;
+        defer self.gpa.free(text);
         self.keyboard_map.loadKeymap(text);
         self.input_changed = true;
     }
@@ -754,4 +758,19 @@ test "parseGlobal decodes registry global payload" {
     try std.testing.expectEqual(@as(u32, 17), g.name);
     try std.testing.expectEqualStrings("ext_session_lock_manager_v1", g.iface);
     try std.testing.expectEqual(@as(u32, 1), g.version);
+}
+
+test "keymap fd at EOF is read via mmap" {
+    const gpa = std.testing.allocator;
+    const fd = try std.posix.memfd_create("zwaylocky-keymap-test", 0);
+    defer closeFd(fd);
+    const data = "hello keymap";
+    _ = try checkSyscall(linux.write(fd, data.ptr, data.len));
+    // The write leaves the shared file offset at EOF: read() returns 0.
+    var rb: [4]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try std.posix.read(fd, &rb));
+    const got = try readKeymapMapAlloc(gpa, fd, @intCast(data.len));
+    defer gpa.free(got);
+    try std.testing.expectEqualStrings(data, got);
+    try std.testing.expectEqual(@as(u8, 0), got[data.len]);
 }
