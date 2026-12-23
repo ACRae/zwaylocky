@@ -13,18 +13,23 @@
   cursor shown only in unlock mode (reserved row keeps the panel size stable); reserved
   bottom row with status messages (`Checking…`, PAM errors/attempts, Caps Lock warning,
   action status) on the left and the keyboard-layout indicator on the right, vertically
-  centered together (no key hints, no separate status row).
+  centered together (no key hints, no separate status row), with equal full-line spacing
+  between login, password and this bottom row. `ui.uppercase` (default true) renders every
+  word in Title Case (`Login :`, `Shutdown`, `Caps Lock Is On`, `English (US)`); false renders
+  everything lowercase (`login :`, `shutdown`, `caps lock is on`, `english (us)`).
   Spacing tuned from visual feedback: restored full-line spacing around the action selector,
   login and password rows, restored tight clock→date gap, 1.25× block clock, centered action
-  label with padded chevrons, 660×355 px panel.
+  label with padded chevrons, 660×371 px panel.
 - Action selector: `unlock`, `suspend`, `shutdown`, `logout`, `reboot` cycled with Left/Right,
   confirmed with Enter (repeats ignored). Unlock submits PAM; the other actions hide the
   password row and run the existing power-menu commands (`systemctl suspend`,
   `systemctl poweroff`, `swaymsg exit`, `systemctl reboot`). Esc returns to unlock; typing is
   ignored outside unlock.
 - ZON configuration (`theme` without logo/field, `ui` toggles including `show_login`, padding,
-  `padding_x` default 2, `panel_width` default 55 cells (≈660×355 px at 1080p),
-  `selector_width` default 42 cells (centered action label, padded chevrons), font, clock/date formats,
+  `padding_x` default 2, `panel_width` default 55 cells (≈660×371 px at 1080p),
+  `selector_width` default 42 cells (centered action label, padded chevrons), `uppercase`
+  (default true) to switch all labels/actions/statuses/layout between Title Case and lowercase,
+  font, clock/date formats,
   background image/scaling/dim, `pam_service`/`pam_confdir`) with CLI overrides and validation.
 - PNG wallpaper background via Cairo (`fill`/`fit`/`stretch`/`center`, dim overlay, solid
   fallback); `-i`, `-s`, `-c` flags.
@@ -43,7 +48,7 @@
 - Developer/testing: `--preview` offscreen PNG renderer (states unlock/typing/checking/failed/
   caps/suspend/shutdown/logout/reboot/minimal), `tools/visual_check.sh` (18-image matrix +
   pixel/layout checks), `tools/nested_check.sh` (safe nested-sway live test + screenshot),
-  `--pam-confdir` unlock testing with `pam_permit.so`; 30 unit tests. Nested live tests also
+  `--pam-confdir` unlock testing with `pam_permit.so`; 31 unit tests. Nested live tests also
   verified action cycling and safe logout execution.
 - Nix: flake package (ReleaseSafe), devShell, NixOS module (`programs.zwaylocky.enable` +
   `security.pam.services.zwaylocky`), pinned `flake.lock`; `nix build .` passes.

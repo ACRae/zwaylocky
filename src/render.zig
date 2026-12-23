@@ -434,11 +434,15 @@ fn rowHeight(canvas: *Canvas, row: ui.Row) i32 {
     };
 }
 
-fn fieldLabelPrefix() []const u8 {
-    return "password : ";
+fn fieldLabelPrefix(uppercase: bool) []const u8 {
+    return if (uppercase) "Password : " else "password : ";
 }
 
-fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState) RowMetric {
+fn loginLabelPrefix(uppercase: bool) []const u8 {
+    return if (uppercase) "Login : " else "login : ";
+}
+
+fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState, cfg: *const config.Config) RowMetric {
     const h = rowHeight(canvas, row);
     switch (row.kind) {
         .spacer, .gap => return .{ .width = 0, .height = h },
@@ -450,12 +454,12 @@ fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState) RowMetric 
             return .{ .width = min_w, .height = h };
         },
         .login => {
-            const label = canvas.measure(.base, "login : ").width;
+            const label = canvas.measure(.base, loginLabelPrefix(cfg.ui.uppercase)).width;
             const value = canvas.measure(.base, row.text).width;
             return .{ .width = label + value, .height = h };
         },
         .password => {
-            const label = canvas.measure(.base, fieldLabelPrefix()).width;
+            const label = canvas.measure(.base, fieldLabelPrefix(cfg.ui.uppercase)).width;
             const cursor_w = canvas.measure(.base, "█").width;
             const bullet_w = canvas.measure(.base, "•").width;
             const shown = @min(state.bulletCount(), 24);
@@ -497,7 +501,7 @@ fn computeLayout(canvas: *Canvas, cfg: *const config.Config, state: *const ui.Ui
     for (rows) |row| {
         if (row.kind == .clock) has_clock = true;
         if (row.kind == .clock and clock_cols_opt != null) continue; // measured after content width is known
-        const m = measureRow(canvas, row, state);
+        const m = measureRow(canvas, row, state, cfg);
         if (m.width > rows_min_w) rows_min_w = m.width;
         if (row.kind == .clock) {
             clock_fallback_h = m.height;
@@ -574,9 +578,9 @@ fn verticalTextY(row_y: i32, row_h: i32, text_h: i32) i32 {
     return row_y + (if (off > 0) off else 0);
 }
 
-fn drawPasswordRow(canvas: *Canvas, l: Layout, row_y: i32, state: *const ui.UiState, palette: Palette) void {
+fn drawPasswordRow(canvas: *Canvas, l: Layout, row_y: i32, state: *const ui.UiState, cfg: *const config.Config, palette: Palette) void {
     if (state.action != .unlock) return;
-    const prefix = fieldLabelPrefix();
+    const prefix = fieldLabelPrefix(cfg.ui.uppercase);
     const prefix_m = canvas.measure(.base, prefix);
     const cursor_w = @max(1, canvas.measure(.base, "█").width);
     const bullet_w = @max(1, canvas.measure(.base, "•").width);
@@ -614,7 +618,7 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
     canvas.fill(palette.base);
     _ = canvas.drawBackgroundImage(cfg);
 
-    var scratch: [192]u8 = undefined;
+    var scratch: [320]u8 = undefined;
     const rows_struct = ui.buildRows(cfg, state, texts, &scratch);
     const rows = rows_struct.slice();
     const l = computeLayout(canvas, cfg, state, rows);
@@ -628,7 +632,7 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
             (if (l.clock_block > 0) 5 * l.clock_block else rowHeight(canvas, row)) + clockGap(canvas)
         else
             rowHeight(canvas, row);
-        const m = measureRow(canvas, row, state);
+        const m = measureRow(canvas, row, state, cfg);
         switch (row.kind) {
             .spacer, .gap => {},
             .clock => {
@@ -663,13 +667,13 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
                 canvas.drawText(.base, @floatFromInt(label_x), @floatFromInt(ty), row.text, palette.text);
             },
             .login => {
-                const label = "login : ";
+                const label = loginLabelPrefix(cfg.ui.uppercase);
                 const label_m = canvas.measure(.base, label);
                 const ty = verticalTextY(y, row_h, m.height);
                 canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), label, palette.muted);
                 canvas.drawText(.base, @floatFromInt(l.content_x + label_m.width), @floatFromInt(ty), row.text, palette.text);
             },
-            .password => drawPasswordRow(canvas, l, y, state, palette),
+            .password => drawPasswordRow(canvas, l, y, state, cfg, palette),
             .footer => {
                 const left_w = canvas.measure(.base, row.text).width;
                 const right_w = canvas.measure(.base, row.right_text).width;
@@ -677,7 +681,8 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
                 if (left_w > 0) {
                     const color: Rgb = if (state.action == .unlock) blk: {
                         if (state.auth_state == .failed) break :blk palette.err;
-                        if (state.caps_lock and std.mem.eql(u8, row.text, "Caps Lock is on")) break :blk palette.warning;
+                        if (state.auth_state == .checking) break :blk palette.muted;
+                        if (state.caps_lock) break :blk palette.warning;
                         break :blk palette.muted;
                     } else if (state.action_status_error) palette.err else palette.muted;
                     canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), row.text, color);
@@ -822,7 +827,7 @@ test "failed and caps states render their accent colors" {
     };
 
     {
-        var state: ui.UiState = .{ .auth_state = .failed, .attempts = 2, .error_message = "Authentication failed" };
+        var state: ui.UiState = .{ .auth_state = .failed, .attempts = 2, .error_message = "authentication failed" };
         var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
         const fonts_ok = canvas.fonts_ok;
         render(&canvas, &cfg, &state, texts);

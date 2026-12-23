@@ -229,11 +229,11 @@ pub const Lock = struct {
             .unlock => false,
         };
         if (started) {
-            self.state.action_status = ui.actionStatusText(action);
+            self.state.action_status = ui.actionStatusText(action, self.cfg.ui.uppercase);
             self.state.action_status_error = false;
             self.debug("action requested: {s}", .{ui.actionName(action)});
         } else {
-            self.state.action_status = "Action failed to start";
+            self.state.action_status = ui.actionFailedText(self.cfg.ui.uppercase);
             self.state.action_status_error = true;
         }
         self.markDirty();

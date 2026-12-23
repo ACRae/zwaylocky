@@ -94,7 +94,7 @@ PAM asynchronously.
 | D3 | Lock lifecycle: create lock + a lock surface per `wl_output` (present and hotplugged), ack first `configure` before any commit, attach buffers matching configured logical size × integer output scale; wait for `locked`; only then signal ready-fd/daemonize parent. Handle `finished` before `locked` as "already locked/denied" (exit non-zero), after `locked` as compositor ending lock; unlock only via `unlock_and_destroy`, followed by `wl_display.sync` before exit. | Single output; commit before ack; exit on TERM/SIGPIPE. | Protocol requirements (`ext-session-lock-v1.xml`); prevents races with suspend/power-off; avoids protocol errors. |
 | D4 | Signal policy: SIGTERM/SIGINT/SIGHUP ignored while locked (exiting would leave the session locked); SIGPIPE ignored always; before `locked` a termination signal cleans up with `destroy` (not unlock) and exits non-zero; Wayland display error/EOF exits (compositor policy keeps lock). | Default signal termination. | A stray signal or closed pipe must never strand or prematurely tear down a locked session; `before-sleep`/`swayidle` robustness. |
 | D5 | Rendering: raw Wayland + wl_shm ARGB8888 buffers + Cairo/Pango + xkbcommon; single-line hard-edged Cairo rectangle for the panel frame; Pango for date/action/login/password/status/footer text; the big clock is block-ASCII digits (5x5 block font for 0-9, colon, space) drawn as filled Cairo squares on a square grid (falling back to large Pango text for unsupported time formats); Cairo PNG loader for optional wallpaper. Integer output scale only. | Pure Zig bitmap-font renderer; GTK; pre-rendered atlas. | Agreed with user: mockup is layout/style only, real UI rendered directly on Wayland, but the clock keeps the block-ASCII logo style; reuses i3status-zig's verified Pango/Cairo/Wayland patterns; no GTK. |
-| D6 | Look defaults (all ON): centered 55-cell single-line box (660×355 px at 1080p), big block-ASCII clock at 1.25× cell width (`%H:%M`) with the date (`%Y-%m-%d`) directly beneath at the original tight gap, centered `< action >` selector row (42 cells; action label centered, padded chevrons), fixed `login : user@host` row, `password :` row with `•` bullets + block cursor shown only in unlock mode (reserved height in other actions so the panel does not resize), full-line gaps between date/action/login/password, and one bottom row with status messages (checking/error + attempts/Caps Lock/action status) left-aligned and the active keyboard-layout indicator right-aligned (no key hints, no separate status row). `padding_x` default 2, `panel_width` default 55 cells, `selector_width` default 42 cells (action label centered between chevrons). | Minimal password-only screen; old logo layout. | User mockup (layout/style) with the block-ASCII clock requested explicitly; stable panel size, clean centered TUI; user feedback tightened action/login/password gaps, widened clock→date gap and shrank the block ~20%. |
+| D6 | Look defaults (all ON): centered 55-cell single-line box (660×371 px at 1080p), big block-ASCII clock at 1.25× cell width (`%H:%M`) with the date (`%Y-%m-%d`) directly beneath at the original tight gap, centered `< action >` selector row (42 cells; action label centered, padded chevrons), fixed `login : user@host` row, `password :` row with `•` bullets + block cursor shown only in unlock mode (reserved height in other actions so the panel does not resize), full-line gaps between date/action/login/password and before the bottom row, an `ui.uppercase` toggle (default true = Title Case: Login/Shutdown/Caps Lock Is On; false = lowercase including layout `english (us)`), and one bottom row with status messages (checking/error + attempts/Caps Lock/action status) left-aligned and the active keyboard-layout indicator right-aligned (no key hints, no separate status row). `padding_x` default 2, `panel_width` default 55 cells, `selector_width` default 42 cells (action label centered between chevrons). | Minimal password-only screen; old logo layout. | User mockup (layout/style) with the block-ASCII clock requested explicitly; stable panel size, clean centered TUI; user feedback tightened action/login/password gaps, widened clock→date gap and shrank the block ~20%. |
 | D7 | Theme: Catppuccin Mocha defaults matching the bar and the old `swaylock -c 1e1e2e`: background `#1e1e2e` (base), panel `#181825` (mantle), border/accent/clock/cursor/layout `#89b4fa` (blue), text `#cdd6f4`, muted `#7f849c` (overlay1), error `#f38ba8` (red), warning `#f9e2af` (yellow). Configurable palette. Default font `JetBrainsMono Nerd Font 14` (monospace; Pango cell metrics derived from the loaded font). | ly classic blue; monochrome; hardcoded palette. | Agreed with user; matches desktop; palette/font overridable in config. |
 | D8 | Background: solid theme color by default; `-i/--image PATH` loads a PNG via Cairo; `-s/--scaling fill|fit|stretch|center`; config/CLI dim overlay (`0.0`–`0.9`); load failure logs and falls back to solid. No built-in capture/blur. `contrib/zwaylocky-blur` replaces `swaylock-blur` (pgrep guard, grim, magick blur, `zwaylocky -f -i ... -s fill`, fallback `-c`). | Built-in grim/screencopy; always blurred background. | Agreed with user; keeps locker small and compositor-agnostic; preserves the existing blurred-screenshot workflow via the wrapper. |
 | D9 | Authentication: libpam via extern declarations (`pam_start`, `pam_authenticate`, `pam_end`), `struct pam_conv` with conversation answering `PAM_PROMPT_ECHO_OFF` with the password and `PAM_PROMPT_ECHO_ON` with the username (other styles error/info ignored); auth runs on a detached worker thread per attempt with a fixed 256-byte password copy; result posted on a pipe (polled with Wayland fd); main thread clears/zeroes and unlocks on `PAM_SUCCESS`; failures map to a friendly message + attempt counter. Only `pam_authenticate` (no session/credential/account phase, matching swaylock). Empty password ignored by default. Input disabled while checking. | Forked helper, PAM via subprocess, synchronous PAM. | Verified PAM API/constants on this machine; worker thread keeps UI responsive; minimal privilege surface. |
@@ -212,22 +212,22 @@ as Cairo squares). Default on 1920×1080, output scale 1, `JetBrainsMono Nerd Fo
 |                     [big block-ASCII HH:MM]                       |
 |                            2026-12-23                             |
 |                                                                   |
-|                      <       unlock       >                       |
+|                      <       Unlock       >                       |
 |                                                                   |
-|   login : acrae@nixos                                             |
+|   Login : acrae@nixos                                             |
 |                                                                   |
-|   password :     █                                                |
+|   Password :     █                                                |
 |                                                                   |
-|   Caps Lock is on                              English (US)       |
+|   Caps Lock Is On                              English (US)       |
 +-------------------------------------------------------------------+
 ```
 
 * Panel centered horizontally and vertically on every output; single-line hard-edged Cairo
   frame; content width from `panel_width` (default 55 cells total ≈ 660 px wide at 1080p,
   auto-expanded if a row needs more, clamped to the output with an 8px margin) + `padding_x`
-  (2 cells) / `padding_y` (1 line); full-line spacer rows between date/action, action/login
-  and login/password, with a compact gap (≈0.4 line) before the bottom status/layout row; no
-  top spacer row. No rounded corners/shadows; size ≈ 660×355 px.
+  (2 cells) / `padding_y` (1 line); equal full-line spacer rows between date/action,
+  action/login, login/password and password/bottom status/layout row; no top spacer row. No
+  rounded corners/shadows; size ≈ 660×371 px.
 * Clock: block-ASCII digits rendered as Cairo squares (5×5 block glyphs for `0`–`9`, 1-column
   colon, 1-column inter-glyph gap; `20:56` is 25 columns; block size 1.25×cell width, shrunk to
   fit content). Color `accent` (Catppuccin blue). Formats with unsupported characters fall
@@ -241,19 +241,23 @@ as Cairo squares). Default on 1920×1080, output scale 1, `JetBrainsMono Nerd Fo
   action name centered between them (text color) so it sits in the middle of the screen. Actions:
   `unlock`, `suspend`, `shutdown`, `logout`, `reboot`; cycled with Left/Right and confirmed
   with Enter (see D18). Password row is hidden while a non-unlock action is selected.
-* Login row: fixed, non-editable `login : user@host` (label muted, value text) from
-  `USER`/`LOGNAME` and `/proc/sys/kernel/hostname`.
-* Password row (unlock only): `password : ` label (muted) + one `•` per input codepoint (text)
+* Login row: fixed, non-editable `login : user@host` / `Login : user@host` (label muted, value
+  text) from `USER`/`LOGNAME` and `/proc/sys/kernel/hostname`; capitalization follows
+  `ui.uppercase`.
+* Password row (unlock only): `password : ` / `Password : ` label (muted) + one `•` per input codepoint (text)
   + filled accent block cursor; no field background strip; bullets clamp to available content
   width; cursor hidden while a PAM attempt is checking.
-* Bottom status/layout row: status messages (`Checking…` while PAM runs; red error
-  `Authentication failed — attempt N`, shortened PAM messages `Too many attempts`,
-  `Auth service unavailable`, `Auth service error`; yellow `Caps Lock is on` warning when the
-  xkb Lock modifier is active; for non-unlock actions the action status `Suspending…`,
-  `Shutting down…`, `Logging out…`, `Rebooting…` or `Action failed to start`) are left-aligned
-  on the bottom row, vertically centered with the active keyboard-layout name (accent)
-  right-aligned on the same row. No separate status row and no key hints; a small gap row
-  separates password from this bottom row.
+* Bottom status/layout row: status messages (`Checking…` / `checking…` while PAM runs; red
+  error `Authentication Failed — Attempt N` / `authentication failed — attempt n`, shortened
+  PAM messages like `Auth Service Unavailable` / `auth service unavailable`; yellow
+  `Caps Lock Is On` / `caps lock is on` warning; for non-unlock actions the action status
+  `Suspending…`, `Shutting Down…`, `Logging Out…`, `Rebooting…` / lowercase equivalents, or
+  `Action Failed To Start` / `action failed to start`) are left-aligned on the bottom row,
+  vertically centered with the active keyboard-layout name (accent) right-aligned on the same
+  row (layout name lowercased in lowercase mode, e.g. `english (us)`). No separate status row
+  and no key hints; an equal full-line spacer separates password from this bottom row, matching
+  action/login/password spacing. `ui.uppercase` default true renders Title Case; false renders
+  all lowercase.
 * Preview states (`--preview-state`): `unlock` (alias `idle`), `typing`, `checking`, `failed`,
   `caps`, `suspend`, `shutdown`, `logout`, `reboot`, `minimal` — every visual state can be
   rendered and inspected without PAM/Wayland.

@@ -20,14 +20,72 @@ pub fn actionName(a: Action) []const u8 {
     };
 }
 
-pub fn actionStatusText(a: Action) []const u8 {
+pub fn actionLabel(a: Action, uppercase: bool) []const u8 {
+    if (!uppercase) return actionName(a);
+    return switch (a) {
+        .unlock => "Unlock",
+        .@"suspend" => "Suspend",
+        .shutdown => "Shutdown",
+        .logout => "Logout",
+        .reboot => "Reboot",
+    };
+}
+
+pub fn actionStatusText(a: Action, uppercase: bool) []const u8 {
+    if (uppercase) {
+        return switch (a) {
+            .unlock => "",
+            .@"suspend" => "Suspending…",
+            .shutdown => "Shutting Down…",
+            .logout => "Logging Out…",
+            .reboot => "Rebooting…",
+        };
+    }
     return switch (a) {
         .unlock => "",
-        .@"suspend" => "Suspending…",
-        .shutdown => "Shutting down…",
-        .logout => "Logging out…",
-        .reboot => "Rebooting…",
+        .@"suspend" => "suspending…",
+        .shutdown => "shutting down…",
+        .logout => "logging out…",
+        .reboot => "rebooting…",
     };
+}
+
+pub fn actionFailedText(uppercase: bool) []const u8 {
+    return if (uppercase) "Action Failed To Start" else "action failed to start";
+}
+
+fn isAsciiLetter(c: u8) bool {
+    return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z');
+}
+
+/// Copies `text` lowercased into `buf`. Returns `text` unchanged if it does
+/// not fit.
+pub fn lowercaseInto(buf: []u8, text: []const u8) []const u8 {
+    if (text.len > buf.len) return text;
+    for (text, 0..) |c, i| {
+        buf[i] = if (c >= 'A' and c <= 'Z') c + 32 else c;
+    }
+    return buf[0..text.len];
+}
+
+/// Title-Cases every word of `text` into `buf` (lowercasing the rest),
+/// e.g. "authentication failed — attempt 2" -> "Authentication Failed — Attempt 2".
+/// Returns `text` unchanged if it does not fit.
+pub fn titleCaseInto(buf: []u8, text: []const u8) []const u8 {
+    if (text.len > buf.len) return text;
+    var start_word = true;
+    for (text, 0..) |c, i| {
+        const lower = c >= 'a' and c <= 'z';
+        const upper = c >= 'A' and c <= 'Z';
+        var out = c;
+        if (upper) out = c + 32;
+        if (start_word and (lower or upper)) {
+            out = if (lower) c - 32 else c;
+        }
+        buf[i] = out;
+        start_word = !(isAsciiLetter(c) or (c >= '0' and c <= '9'));
+    }
+    return buf[0..text.len];
 }
 
 pub fn nextAction(a: Action) Action {
@@ -306,7 +364,7 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
         rows.push(.{ .kind = .date, .text = texts.date });
     }
     rows.push(.{ .kind = .spacer });
-    rows.push(.{ .kind = .action, .text = actionName(state.action) });
+    rows.push(.{ .kind = .action, .text = actionLabel(state.action, cfg.ui.uppercase) });
     rows.push(.{ .kind = .spacer });
     if (cfg.ui.show_login and texts.login.len > 0) {
         rows.push(.{ .kind = .login, .text = texts.login });
@@ -319,15 +377,24 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
     var status_text: []const u8 = "";
     if (state.action == .unlock) {
         if (cfg.ui.show_error and state.auth_state == .checking) {
-            status_text = "Checking…";
+            status_text = if (cfg.ui.uppercase) "Checking…" else "checking…";
         } else if (cfg.ui.show_error and state.auth_state == .failed) {
-            const base = if (state.error_message.len > 0) state.error_message else "Authentication failed";
-            status_text = if (cfg.ui.show_attempts and state.attempts > 0)
-                std.mem.print(scratch, "{s} — attempt {d}", .{ base, state.attempts }) catch base
-            else
-                base;
+            const raw_base = if (state.error_message.len > 0) state.error_message else "authentication failed";
+            var base: []const u8 = raw_base;
+            if (cfg.ui.uppercase and scratch.len >= 320) {
+                base = titleCaseInto(scratch[0..96], raw_base);
+            }
+            if (cfg.ui.show_attempts and state.attempts > 0 and scratch.len >= 320) {
+                const out = scratch[96..224];
+                status_text = if (cfg.ui.uppercase)
+                    std.mem.print(out, "{s} — Attempt {d}", .{ base, state.attempts }) catch base
+                else
+                    std.mem.print(out, "{s} — attempt {d}", .{ base, state.attempts }) catch base;
+            } else {
+                status_text = base;
+            }
         } else if (cfg.ui.show_caps and state.caps_lock) {
-            status_text = "Caps Lock is on";
+            status_text = if (cfg.ui.uppercase) "Caps Lock Is On" else "caps lock is on";
         }
     } else if (state.action_status.len > 0) {
         status_text = state.action_status;
@@ -335,9 +402,12 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
 
     // Status messages share the bottom row with the keyboard-layout indicator:
     // status on the left, layout on the right, vertically centered together.
-    const layout_text = if (cfg.ui.show_layout) texts.layout else "";
+    var layout_text = if (cfg.ui.show_layout) texts.layout else "";
+    if (layout_text.len > 0 and !cfg.ui.uppercase and scratch.len >= 320) {
+        layout_text = lowercaseInto(scratch[224..320], layout_text);
+    }
     if (cfg.ui.show_layout or status_text.len > 0) {
-        rows.push(.{ .kind = .gap });
+        rows.push(.{ .kind = .spacer });
         rows.push(.{ .kind = .footer, .text = status_text, .right_text = layout_text });
     }
 
@@ -375,7 +445,7 @@ pub fn applyPreviewState(state: *UiState, cfg: *config.Config, preview: PreviewS
         .failed => {
             state.auth_state = .failed;
             state.attempts = 2;
-            state.error_message = "Authentication failed";
+            state.error_message = "authentication failed";
         },
         .caps => {
             state.caps_lock = true;
@@ -505,11 +575,18 @@ test "word delete and ctrl shortcuts" {
 test "action names, status text and wrap helpers" {
     try std.testing.expectEqualStrings("unlock", actionName(.unlock));
     try std.testing.expectEqualStrings("shutdown", actionName(.shutdown));
-    try std.testing.expectEqualStrings("Suspending…", actionStatusText(.@"suspend"));
-    try std.testing.expectEqualStrings("Shutting down…", actionStatusText(.shutdown));
-    try std.testing.expectEqualStrings("Logging out…", actionStatusText(.logout));
-    try std.testing.expectEqualStrings("Rebooting…", actionStatusText(.reboot));
-    try std.testing.expectEqualStrings("", actionStatusText(.unlock));
+    try std.testing.expectEqualStrings("Unlock", actionLabel(.unlock, true));
+    try std.testing.expectEqualStrings("Shutdown", actionLabel(.shutdown, true));
+    try std.testing.expectEqualStrings("shutdown", actionLabel(.shutdown, false));
+    try std.testing.expectEqualStrings("Suspending…", actionStatusText(.@"suspend", true));
+    try std.testing.expectEqualStrings("Shutting Down…", actionStatusText(.shutdown, true));
+    try std.testing.expectEqualStrings("Logging Out…", actionStatusText(.logout, true));
+    try std.testing.expectEqualStrings("Rebooting…", actionStatusText(.reboot, true));
+    try std.testing.expectEqualStrings("", actionStatusText(.unlock, true));
+    try std.testing.expectEqualStrings("suspending…", actionStatusText(.@"suspend", false));
+    try std.testing.expectEqualStrings("shutting down…", actionStatusText(.shutdown, false));
+    try std.testing.expectEqualStrings("logging out…", actionStatusText(.logout, false));
+    try std.testing.expectEqualStrings("rebooting…", actionStatusText(.reboot, false));
     var a: Action = .unlock;
     var n: usize = 0;
     while (n < 5) : (n += 1) {
@@ -545,7 +622,7 @@ test "time formatting and tick scheduling" {
 test "rows follow the mockup layout and toggles" {
     var cfg: config.Config = .{};
     var s: UiState = .{};
-    var scratch: [128]u8 = undefined;
+    var scratch: [320]u8 = undefined;
     const texts: RowTexts = .{
         .clock = "20:56",
         .date = "2026-12-23",
@@ -554,20 +631,20 @@ test "rows follow the mockup layout and toggles" {
     };
 
     const idle_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    const expected = [_]RowKind{ .clock, .date, .spacer, .action, .spacer, .login, .spacer, .password, .gap, .footer };
+    const expected = [_]RowKind{ .clock, .date, .spacer, .action, .spacer, .login, .spacer, .password, .spacer, .footer };
     try std.testing.expectEqual(expected.len, idle_rows.len);
     for (expected, idle_rows) |want, row| try std.testing.expectEqual(want, row.kind);
-    try std.testing.expectEqualStrings("unlock", idle_rows[3].text);
+    try std.testing.expectEqualStrings("Unlock", idle_rows[3].text);
     try std.testing.expectEqualStrings("acrae@nixos", idle_rows[5].text);
     try std.testing.expectEqualStrings("", idle_rows[9].text);
     try std.testing.expectEqualStrings("English (US)", idle_rows[9].right_text);
 
     // Action views keep the same rows; only the action label/status change.
     s.action = .@"suspend";
-    s.action_status = "Suspending…";
+    s.action_status = actionStatusText(.@"suspend", true);
     const suspend_rows = buildRows(&cfg, &s, texts, &scratch).slice();
     try std.testing.expectEqual(expected.len, suspend_rows.len);
-    try std.testing.expectEqualStrings("suspend", suspend_rows[3].text);
+    try std.testing.expectEqualStrings("Suspend", suspend_rows[3].text);
     try std.testing.expectEqualStrings("Suspending…", suspend_rows[9].text);
     try std.testing.expectEqual(RowKind.password, suspend_rows[7].kind);
 
@@ -576,20 +653,41 @@ test "rows follow the mockup layout and toggles" {
     s.action_status = "";
     s.caps_lock = true;
     const caps_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Caps Lock is on", caps_rows[9].text);
+    try std.testing.expectEqualStrings("Caps Lock Is On", caps_rows[9].text);
     try std.testing.expectEqualStrings("English (US)", caps_rows[9].right_text);
 
     // Failed auth status.
     s.caps_lock = false;
     s.auth_state = .failed;
     s.attempts = 2;
-    s.error_message = "Authentication failed";
+    s.error_message = "authentication failed";
     const failed_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Authentication failed — attempt 2", failed_rows[9].text);
+    try std.testing.expectEqualStrings("Authentication Failed — Attempt 2", failed_rows[9].text);
 
     s.auth_state = .checking;
     const checking_rows = buildRows(&cfg, &s, texts, &scratch).slice();
     try std.testing.expectEqualStrings("Checking…", checking_rows[9].text);
+
+    // Lowercase mode: everything (including layout) is lowercase.
+    var low_cfg: config.Config = .{};
+    low_cfg.ui.uppercase = false;
+    var low_state: UiState = .{ .caps_lock = true };
+    const low_rows = buildRows(&low_cfg, &low_state, texts, &scratch).slice();
+    try std.testing.expectEqualStrings("unlock", low_rows[3].text);
+    try std.testing.expectEqualStrings("caps lock is on", low_rows[9].text);
+    try std.testing.expectEqualStrings("english (us)", low_rows[9].right_text);
+    low_state.caps_lock = false;
+    low_state.auth_state = .failed;
+    low_state.attempts = 2;
+    low_state.error_message = "authentication failed";
+    const low_failed = buildRows(&low_cfg, &low_state, texts, &scratch).slice();
+    try std.testing.expectEqualStrings("authentication failed — attempt 2", low_failed[9].text);
+    low_state.auth_state = .idle;
+    low_state.action = .shutdown;
+    low_state.action_status = actionStatusText(.shutdown, false);
+    const low_action = buildRows(&low_cfg, &low_state, texts, &scratch).slice();
+    try std.testing.expectEqualStrings("shutdown", low_action[3].text);
+    try std.testing.expectEqualStrings("shutting down…", low_action[9].text);
 
     // Minimal config hides the extras and the footer.
     var min_cfg: config.Config = .{};
@@ -627,4 +725,13 @@ test "preview states" {
     try std.testing.expectEqual(PreviewState.unlock, parsePreviewState("unlock").?);
     try std.testing.expectEqual(PreviewState.logout, parsePreviewState("logout").?);
     try std.testing.expect(parsePreviewState("bogus") == null);
+}
+
+test "case helpers" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("english (us)", lowercaseInto(&buf, "English (US)"));
+    try std.testing.expectEqualStrings("Authentication Failed — Attempt 2", titleCaseInto(&buf, "authentication failed — attempt 2"));
+    try std.testing.expectEqualStrings("Caps Lock Is On", titleCaseInto(&buf, "caps lock is on"));
+    try std.testing.expectEqualStrings("Auth Service Unavailable", titleCaseInto(&buf, "auth service unavailable"));
+    try std.testing.expectEqualStrings("Too Many Attempts", titleCaseInto(&buf, "too many attempts"));
 }

@@ -25,6 +25,9 @@ pub const UiConfig = struct {
     show_attempts: bool = true,
     show_caps: bool = true,
     show_layout: bool = true,
+    /// true = Title Case labels/messages (Login, Shutdown, Caps Lock Is On);
+    /// false = all lowercase (login, shutdown, caps lock is on, english (us)).
+    uppercase: bool = true,
     padding_x: i32 = 2,
     padding_y: i32 = 1,
     /// Desired total panel width in monospace cells (0 = auto).
@@ -149,6 +152,7 @@ test "default config values" {
     try std.testing.expectEqualStrings("%Y-%m-%d", cfg.date_format);
     try std.testing.expect(cfg.ui.show_clock);
     try std.testing.expect(cfg.ui.show_layout);
+    try std.testing.expect(cfg.ui.uppercase);
     try std.testing.expectEqual(@as(i32, 55), cfg.ui.panel_width);
     try std.testing.expectEqual(@as(i32, 42), cfg.ui.selector_width);
     try std.testing.expect(validate(&cfg));

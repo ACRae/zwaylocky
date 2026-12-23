@@ -18,7 +18,8 @@ The North Star:
 * **Secure**: `ext-session-lock-v1` only (no layer-shell fallback); compositor guarantees
   the session stays locked if the client dies; never unlock without PAM success; zero
   password memory; never log secrets.
-* **Looks like ly, natively on Wayland**: centered single-line box; big block-ASCII clock
+* **Looks like ly, natively on Wayland**: centered single-line box; `ui.uppercase` toggles
+  Title Case vs lowercase for labels/actions/statuses/layout; big block-ASCII clock
   drawn as Cairo squares (same style as the old zwaylocky logo), everything else Pango text
   rendered directly on the Wayland surface; `< action >` selector (same commands as the
   existing power-menu); fixed login row; password only on unlock; footer hints + layout
@@ -59,8 +60,9 @@ All modules below exist and are unit-tested (M0–M4 done, M5 implemented):
 
 ```
 src/main.zig        entry point, CLI parsing, config loading, preview, daemonize/ready-fd, PAM pre-check
-src/config.zig      ZON config + defaults/validation: theme palette, font, UI toggles, clock/date
-                    formats, background image/scaling/dim, pam service/confdir, panel/selector width
+src/config.zig      ZON config + defaults/validation: theme palette, font, UI toggles (including
+                    uppercase), clock/date formats, background image/scaling/dim, pam service/
+                    confdir, panel/selector width
 src/ui.zig          pure UI state: password editing, action selector cycling/confirm, attempts/
                     error/caps/action status, clock formatting + tick scheduling, row model,
                     preview states
@@ -98,7 +100,7 @@ PATH (as i3status-zig does).
 ```sh
 zig build                          # Debug build -> zig-out/bin/zwaylocky (development loop)
 zig build run -- --version         # build and run
-zig build test --summary all       # 30 unit tests (use --summary all to see counts)
+zig build test --summary all       # 31 unit tests (use --summary all to see counts)
 zig test tools/zig_probe.zig       # verify Zig 0.17 std APIs used by the project
 zig fmt --check src build.zig tools # must pass before committing
 

@@ -17,19 +17,24 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   exit, and termination signals ignored while locked (a stray SIGTERM/SIGPIPE cannot strand or
   prematurely tear down a locked session).
 * **ly-inspired layout**:
-  * centered single-line box (660×355 px at 1080p); big **block-ASCII clock** (Cairo square
+  * centered single-line box (660×371 px at 1080p); big **block-ASCII clock** (Cairo square
     glyphs for `0`–`9`, colon and spaces — same style as the old `zwaylocky` logo, falling
     back to large Pango text for unsupported formats), with date (`%Y-%m-%d`) centered
     directly beneath at the original tight spacing;
+  * `ui.uppercase` (default `true`) switches all labels, actions, statuses and the layout
+    indicator between **Title Case** (`Login :`, `Password :`, `Unlock`, `Shutdown`,
+    `Caps Lock Is On`, `English (US)`) and **lowercase** (`login :`, `password :`, `unlock`,
+    `shutdown`, `caps lock is on`, `english (us)`);
   * centered `< action >` selector cycled with **←/→** (action label centered on screen,
     chevrons padded in from the sides): `unlock` → `suspend` → `shutdown` → `logout` →
     `reboot`; Enter confirms;
   * fixed, non-editable `login : acrae@nixos` row;
   * `password :` row (masked `•` bullets + block cursor) shown **only when unlock is
     selected**; other actions hide it while keeping the panel size stable;
-  * bottom row: status messages (`Caps Lock is on`, `Checking…`, PAM errors + attempt count,
+  * bottom row: status messages (`Caps Lock Is On`, `Checking…`, PAM errors + attempt count,
     action status) on the left and the active keyboard-layout indicator (`English (US)`) on
-    the right, vertically centered on the same line. No key hints.
+    the right, vertically centered on the same line. No key hints. Equal full-line vertical
+    spacing separates login, password and this bottom row.
 * **Actions** match the existing power-menu commands:
   * `unlock`: Enter submits the password through PAM; Esc/Ctrl+U clears; Ctrl+W deletes a word.
   * `suspend`: `systemctl suspend` (the lock stays active across suspend/resume).
@@ -123,6 +128,7 @@ override it. Defaults are baked in, so the file is optional:
         .show_attempts = true,
         .show_caps = true,
         .show_layout = true,
+        .uppercase = true,   // true = Title Case (Login, Shutdown); false = lowercase (login, shutdown, english (us))
         .padding_x = 2,      // cells
         .padding_y = 1,      // lines
         .panel_width = 55,   // desired total panel width in cells; 0 = auto
@@ -194,7 +200,7 @@ zig test tools/zig_probe.zig       # Zig 0.17 std API probe
 
 ## Testing and visual verification
 
-* `zig build test --summary all` — 30 unit tests: config/ZON, password editing/UTF-8,
+* `zig build test --summary all` — 31 unit tests: config/ZON, password editing/UTF-8,
   action selector cycling/confirmation, clock/date + tick scheduling, preview states, row
   model, background scaling math, xkbcommon wrapper safety, PAM conversation/mapping/zeroing,
   Wayland wire encoding, keymap-EOF mmap loading, palette and Cairo render layout/pixel
