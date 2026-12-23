@@ -12,7 +12,7 @@
   `< action >` selector; fixed non-editable `login : user@host` row; `password :` bullets +
   cursor shown only in unlock mode (reserved row keeps the panel size stable); reserved
   status row for `Checking…`/PAM errors/attempts/Caps Lock warning/action status; bottom
-  footer with hints (`←/→ action · Enter confirm · Esc clear`) and keyboard-layout indicator.
+  footer with only the keyboard-layout indicator (key hints removed by request).
   Spacing tuned from visual feedback: tighter gaps between action selector/login/password,
   larger gap between clock and date, 1.25× block clock, compact 660×351 px panel.
 - Action selector: `unlock`, `suspend`, `shutdown`, `logout`, `reboot` cycled with Left/Right,

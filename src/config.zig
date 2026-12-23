@@ -24,7 +24,6 @@ pub const UiConfig = struct {
     show_error: bool = true,
     show_attempts: bool = true,
     show_caps: bool = true,
-    show_hints: bool = true,
     show_layout: bool = true,
     padding_x: i32 = 2,
     padding_y: i32 = 1,
@@ -52,8 +51,6 @@ pub const Config = struct {
     time_format: []const u8 = "%H:%M",
     date_format: []const u8 = "%Y-%m-%d",
 };
-
-pub const hint_text = "←/→ action · Enter confirm · Esc clear";
 
 pub fn parseHexColor(spec: []const u8) ?[3]u8 {
     const s = std.mem.trim(u8, spec, " \t\r\n");

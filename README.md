@@ -27,8 +27,7 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
     selected**; other actions hide it while keeping the panel size stable;
   * status line for `Checking…`, `Authentication failed — attempt N`, Caps Lock warning, and
     action status (`Suspending…`, `Shutting down…`, `Logging out…`, `Rebooting…`);
-  * bottom footer: key hints (`←/→ action · Enter confirm · Esc clear`) left and active
-    keyboard-layout indicator (`English (US)`) right.
+  * bottom footer: active keyboard-layout indicator (`English (US)`) only, right-aligned.
 * **Actions** match the existing power-menu commands:
   * `unlock`: Enter submits the password through PAM; Esc/Ctrl+U clears; Ctrl+W deletes a word.
   * `suspend`: `systemctl suspend` (the lock stays active across suspend/resume).
@@ -121,7 +120,6 @@ override it. Defaults are baked in, so the file is optional:
         .show_error = true,
         .show_attempts = true,
         .show_caps = true,
-        .show_hints = true,
         .show_layout = true,
         .padding_x = 2,      // cells
         .padding_y = 1,      // lines

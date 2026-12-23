@@ -334,11 +334,10 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
     }
     rows.push(.{ .kind = .status, .text = status_text });
 
-    const hints_text = if (cfg.ui.show_hints) config.hint_text else "";
     const layout_text = if (cfg.ui.show_layout) texts.layout else "";
-    if (hints_text.len > 0 or layout_text.len > 0) {
+    if (layout_text.len > 0) {
         rows.push(.{ .kind = .gap });
-        rows.push(.{ .kind = .footer, .text = hints_text, .right_text = layout_text });
+        rows.push(.{ .kind = .footer, .right_text = layout_text });
     }
 
     return rows;
@@ -399,7 +398,6 @@ pub fn applyPreviewState(state: *UiState, cfg: *config.Config, preview: PreviewS
             cfg.ui.show_error = false;
             cfg.ui.show_attempts = false;
             cfg.ui.show_caps = false;
-            cfg.ui.show_hints = false;
             cfg.ui.show_layout = false;
         },
     }
@@ -561,7 +559,7 @@ test "rows follow the mockup layout and toggles" {
     try std.testing.expectEqualStrings("unlock", idle_rows[3].text);
     try std.testing.expectEqualStrings("acrae@nixos", idle_rows[5].text);
     try std.testing.expectEqualStrings("", idle_rows[8].text);
-    try std.testing.expectEqualStrings(config.hint_text, idle_rows[10].text);
+    try std.testing.expectEqualStrings("", idle_rows[10].text);
     try std.testing.expectEqualStrings("English (US)", idle_rows[10].right_text);
 
     // Action views keep the same rows; only the action label/status change.
@@ -615,7 +613,7 @@ test "preview states" {
     var s2: UiState = .{};
     applyPreviewState(&s2, &cfg2, .minimal);
     try std.testing.expect(!cfg2.ui.show_clock);
-    try std.testing.expect(!cfg2.ui.show_hints);
+    try std.testing.expect(!cfg2.ui.show_layout);
 
     var cfg3: config.Config = .{};
     var s3: UiState = .{};
