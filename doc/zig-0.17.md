@@ -377,6 +377,13 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
   sway: format=1 size=39287 fd readable but 0 bytes). `mmap` ignores the file offset; zwaylocky
   maps the fd, copies `size` bytes into a NUL-terminated buffer and then calls
   `xkb_keymap_new_from_string`. Do not `read()` the `wl_keyboard.keymap` fd.
+* **Key repeat / password row**: wlroots compositor repeat (`wl_keyboard.key` state 2) was
+  unreliable for holding Backspace under ext-session-lock, so the lock ignores state 2 and
+  implements its own repeat timer from `wl_keyboard.repeat_info` (rate/delay), clearing on
+  release and on auth submit. Password masks are drawn per cell (`*`) with a Cairo block
+  cursor so glyph-advance rounding cannot accumulate a drift. Pango body size is overridden
+  with `pango_font_description_set_size(desc, points * 1024 * scale)`; keep `font` as the
+  family/style string and `font_size` as the size in points.
 * **xkbcommon**: `XKB_STATE_MODS_LOCKED = 1 << 2`, `XKB_STATE_MODS_EFFECTIVE = 1 << 3`;
   `xkb_state_mod_name_is_active(state, "Lock", locked)`, `xkb_state_key_get_one_sym`,
   `xkb_keymap_num_layouts`, `xkb_keymap_layout_get_name(keymap, group)`. The active layout

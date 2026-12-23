@@ -214,7 +214,7 @@ pub const Canvas = struct {
     big_line_h: i32,
     fonts_ok: bool,
 
-    pub fn init(allocator: std.mem.Allocator, pixels: [*]u8, width: i32, height: i32, scale: i32, font: []const u8) !Canvas {
+    pub fn init(allocator: std.mem.Allocator, pixels: [*]u8, width: i32, height: i32, scale: i32, font: []const u8, font_size: f64) !Canvas {
         if (width <= 0 or height <= 0) return error.InvalidSize;
         const surface = cairo_image_surface_create_for_data(pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4) orelse return error.CairoFailed;
         errdefer cairo_surface_destroy(surface);
@@ -236,12 +236,13 @@ pub const Canvas = struct {
         errdefer pango_font_description_free(font_desc);
 
         const s: i32 = if (scale < 1) 1 else if (scale > 16) 16 else scale;
-        const base_size = pango_font_description_get_size(font_desc);
-        const scaled_size: c_int = base_size * @as(c_int, @intCast(s));
+        const pango_scale: f64 = 1024.0;
+        const pts: f64 = if (font_size > 0.0) font_size else 11.0;
+        const base_units: c_int = @intFromFloat(@round(pts * pango_scale * @as(f64, @floatFromInt(s))));
         if (pango_font_description_get_size_is_absolute(font_desc) != 0) {
-            pango_font_description_set_absolute_size(font_desc, @floatFromInt(scaled_size));
+            pango_font_description_set_absolute_size(font_desc, @floatFromInt(base_units));
         } else {
-            pango_font_description_set_size(font_desc, scaled_size);
+            pango_font_description_set_size(font_desc, base_units);
         }
 
         // Big clock: 2.5x the base font size, rendered directly with Pango.
@@ -460,10 +461,8 @@ fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState, cfg: *cons
         },
         .password => {
             const label = canvas.measure(.base, fieldLabelPrefix(cfg.ui.uppercase)).width;
-            const cursor_w = canvas.measure(.base, "█").width;
-            const bullet_w = canvas.measure(.base, "•").width;
             const shown = @min(state.bulletCount(), 24);
-            return .{ .width = label + @as(i32, @intCast(shown)) * @max(1, bullet_w) + @max(1, cursor_w), .height = h };
+            return .{ .width = label + (@as(i32, @intCast(shown)) + 1) * canvas.cell_w, .height = h };
         },
         .footer => {
             const left = canvas.measure(.base, row.text).width;
@@ -582,33 +581,30 @@ fn drawPasswordRow(canvas: *Canvas, l: Layout, row_y: i32, state: *const ui.UiSt
     if (state.action != .unlock) return;
     const prefix = fieldLabelPrefix(cfg.ui.uppercase);
     const prefix_m = canvas.measure(.base, prefix);
-    const cursor_w = @max(1, canvas.measure(.base, "█").width);
-    const bullet_w = @max(1, canvas.measure(.base, "•").width);
+    const cell = canvas.cell_w;
     const ty = verticalTextY(row_y, canvas.line_h, canvas.measure(.base, "Ag").height);
     var x = l.content_x;
     canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), prefix, palette.muted);
     x += prefix_m.width;
 
     const total_bullets = state.bulletCount();
-    const room = l.content_w - prefix_m.width - cursor_w;
-    const max_bullets: usize = if (room > 0) @intCast(@divTrunc(room, bullet_w)) else 0;
+    const room = l.content_w - prefix_m.width - cell;
+    const max_bullets: usize = if (room > 0) @intCast(@divTrunc(room, cell)) else 0;
     const shown: usize = @min(total_bullets, max_bullets);
 
-    var bullet_buf: [ui.max_password_bytes * 3 + 1]u8 = undefined;
-    var len: usize = 0;
+    // Draw '*' mask characters on explicit cell positions so the cursor cannot
+    // drift from cumulative glyph-advance rounding.
     var i: usize = 0;
+    var tx = x;
     while (i < shown) : (i += 1) {
-        bullet_buf[len] = 0xe2;
-        bullet_buf[len + 1] = 0x80;
-        bullet_buf[len + 2] = 0xa2;
-        len += 3;
-    }
-    if (len > 0) {
-        canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), bullet_buf[0..len], palette.text);
-        x += @as(i32, @intCast(shown)) * bullet_w;
+        canvas.drawText(.base, @floatFromInt(tx), @floatFromInt(ty), "*", palette.text);
+        tx += cell;
     }
     if (!state.input_disabled) {
-        canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), "█", palette.accent);
+        const cursor_w = @max(2 * canvas.scale, cell - 2 * canvas.scale);
+        const cursor_h = @max(2 * canvas.scale, canvas.line_h - 6 * canvas.scale);
+        const cursor_y = row_y + @divFloor(canvas.line_h - cursor_h, 2);
+        canvas.fillRect(tx, cursor_y, cursor_w, cursor_h, palette.accent);
     }
 }
 
@@ -709,7 +705,7 @@ pub fn renderPreview(
     texts: ui.RowTexts,
     out_png: []const u8,
 ) !void {
-    var canvas = try Canvas.init(allocator, pixels, width, height, scale, cfg.font);
+    var canvas = try Canvas.init(allocator, pixels, width, height, scale, cfg.font, cfg.font_size);
     defer canvas.deinit();
     render(&canvas, cfg, state, texts);
     try canvas.writePng(allocator, out_png);
@@ -746,12 +742,13 @@ test "rendered background and centered panel geometry" {
     defer alloc.free(pixels);
 
     var cfg: config.Config = .{};
-    cfg.font = "monospace 12";
+    cfg.font = "monospace";
+    cfg.font_size = 12.0;
     var state: ui.UiState = .{};
     const palette = Palette.fromConfig(&cfg.theme);
     const texts: ui.RowTexts = .{ .clock = "20:56", .date = "2026-12-23", .login = "acrae@nixos", .layout = "English (US)" };
 
-    var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
+    var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font, cfg.font_size);
     const fonts_ok = canvas.fonts_ok;
     render(&canvas, &cfg, &state, texts);
     canvas.deinit();
@@ -811,7 +808,8 @@ test "failed and caps states render their accent colors" {
     defer alloc.free(pixels);
 
     var cfg: config.Config = .{};
-    cfg.font = "monospace 12";
+    cfg.font = "monospace";
+    cfg.font_size = 12.0;
     const texts: ui.RowTexts = .{ .clock = "20:56", .date = "2026-12-23", .login = "acrae@nixos", .layout = "English (US)" };
     const palette = Palette.fromConfig(&cfg.theme);
     const check = struct {
@@ -828,7 +826,7 @@ test "failed and caps states render their accent colors" {
 
     {
         var state: ui.UiState = .{ .auth_state = .failed, .attempts = 2, .error_message = "authentication failed" };
-        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
+        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font, cfg.font_size);
         const fonts_ok = canvas.fonts_ok;
         render(&canvas, &cfg, &state, texts);
         canvas.deinit();
@@ -839,7 +837,7 @@ test "failed and caps states render their accent colors" {
     }
     {
         var state: ui.UiState = .{ .caps_lock = true };
-        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
+        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font, cfg.font_size);
         const fonts_ok = canvas.fonts_ok;
         render(&canvas, &cfg, &state, texts);
         canvas.deinit();
@@ -852,7 +850,7 @@ test "failed and caps states render their accent colors" {
         // Non-unlock action: the password row is hidden, so the accent cursor
         // block disappears from the row below the login line.
         var state: ui.UiState = .{ .action = .@"suspend", .action_status = "Suspending…" };
-        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
+        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font, cfg.font_size);
         const fonts_ok = canvas.fonts_ok;
         render(&canvas, &cfg, &state, texts);
         canvas.deinit();

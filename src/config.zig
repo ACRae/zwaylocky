@@ -2,7 +2,8 @@
 
 const std = @import("std");
 
-pub const default_font = "JetBrainsMono Nerd Font 14";
+pub const default_font = "JetBrainsMono Nerd Font";
+pub const default_font_size: f64 = 11.0;
 
 pub const Scaling = enum { fill, fit, stretch, center };
 
@@ -47,7 +48,10 @@ pub const Config = struct {
     pam_service: []const u8 = "zwaylocky",
     /// Optional alternative PAM config directory (testing aid; default /etc/pam.d).
     pam_confdir: ?[]const u8 = null,
+    /// Pango font family/style description (size is set by `font_size`).
     font: []const u8 = default_font,
+    /// Base body-text size in Pango points (clock stays block-ASCII).
+    font_size: f64 = default_font_size,
     theme: ThemeConfig = .{},
     ui: UiConfig = .{},
     background: BackgroundConfig = .{},
@@ -89,6 +93,7 @@ fn validate(cfg: *const Config) bool {
         }
     }
     if (cfg.font.len == 0 or cfg.font.len > 128) return false;
+    if (!(cfg.font_size > 0.0) or cfg.font_size > 100.0) return false;
     if (cfg.time_format.len == 0 or cfg.time_format.len > 64) return false;
     if (cfg.date_format.len == 0 or cfg.date_format.len > 64) return false;
     if (cfg.ui.padding_x < 0 or cfg.ui.padding_x > 8) return false;
@@ -146,7 +151,8 @@ pub fn parseScaling(spec: []const u8) ?Scaling {
 test "default config values" {
     const cfg: Config = .{};
     try std.testing.expectEqualStrings("zwaylocky", cfg.pam_service);
-    try std.testing.expectEqual(default_font, cfg.font);
+    try std.testing.expectEqualStrings(default_font, cfg.font);
+    try std.testing.expectEqual(default_font_size, cfg.font_size);
     try std.testing.expectEqual(Scaling.fill, cfg.background.scaling);
     try std.testing.expectEqualStrings("%H:%M", cfg.time_format);
     try std.testing.expectEqualStrings("%Y-%m-%d", cfg.date_format);
@@ -179,7 +185,8 @@ test "parseZon defaults, overrides and validation" {
     const full = try parseZon(gpa, arena,
         \\.{
         \\    .pam_service = "swaylock",
-        \\    .font = "monospace 12",
+        \\    .font = "monospace",
+        \\    .font_size = 12.0,
         \\    .theme = .{ .background = "#000000", .border = "#ff00ff" },
         \\    .ui = .{ .show_clock = false, .padding_x = 3, .panel_width = 60, .selector_width = 44 },
         \\    .background = .{ .image = "/tmp/bg.png", .scaling = .fit, .dim = 0.4 },
@@ -188,7 +195,8 @@ test "parseZon defaults, overrides and validation" {
         \\}
     );
     try std.testing.expectEqualStrings("swaylock", full.pam_service);
-    try std.testing.expectEqualStrings("monospace 12", full.font);
+    try std.testing.expectEqualStrings("monospace", full.font);
+    try std.testing.expectEqual(@as(f64, 12.0), full.font_size);
     try std.testing.expectEqualStrings("#000000", full.theme.background);
     try std.testing.expectEqualStrings("#ff00ff", full.theme.border);
     try std.testing.expect(!full.ui.show_clock);
@@ -205,6 +213,7 @@ test "parseZon defaults, overrides and validation" {
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .background = .{ .dim = 1.5 } }"));
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .ui = .{ .padding_x = -1 } }"));
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .ui = .{ .selector_width = -1 } }"));
+    try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .font_size = 0.0 }"));
 }
 
 test "parseScaling names" {

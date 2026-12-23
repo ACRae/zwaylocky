@@ -34,7 +34,8 @@ render scale2 typing 1280x720 2
 # seconds in the clock, different date format.
 cat > "$out/alt.zon" <<'ZON'
 .{
-    .font = "DejaVu Sans Mono 15",
+    .font = "DejaVu Sans Mono",
+    .font_size = 15.0,
     .theme = .{
         .background = "#000000",
         .panel = "#101010",
@@ -121,11 +122,11 @@ ZON
         check_pixel "$name" 0 0 'srgb(30,30,46)'
         check_centered "$name"
     done
-    check_centered unlock 660 371
-    check_centered suspend 660 371
-    check_centered shutdown 660 371
-    check_centered logout 660 371
-    check_centered reboot 660 371
+    check_centered unlock 495 283
+    check_centered suspend 495 283
+    check_centered shutdown 495 283
+    check_centered logout 495 283
+    check_centered reboot 495 283
     if [ "$(magick "$out/unlock.png" -format '%[pixel:p{960,540}]' info:)" = 'srgb(30,30,46)' ]; then
         echo "FAIL unlock: center pixel is background (panel missing)"; fail=1
     fi

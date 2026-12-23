@@ -18,7 +18,8 @@ The North Star:
 * **Secure**: `ext-session-lock-v1` only (no layer-shell fallback); compositor guarantees
   the session stays locked if the client dies; never unlock without PAM success; zero
   password memory; never log secrets.
-* **Looks like ly, natively on Wayland**: centered single-line box; `ui.uppercase` toggles
+* **Looks like ly, natively on Wayland**: centered single-line box; `font`/`font_size`
+  (default 11 pt) for body text; `ui.uppercase` toggles
   Title Case vs lowercase for labels/actions/statuses/layout; big block-ASCII clock
   drawn as Cairo squares (same style as the old zwaylocky logo), everything else Pango text
   rendered directly on the Wayland surface; `< action >` selector (same commands as the
@@ -60,9 +61,9 @@ All modules below exist and are unit-tested (M0–M4 done, M5 implemented):
 
 ```
 src/main.zig        entry point, CLI parsing, config loading, preview, daemonize/ready-fd, PAM pre-check
-src/config.zig      ZON config + defaults/validation: theme palette, font, UI toggles (including
-                    uppercase), clock/date formats, background image/scaling/dim, pam service/
-                    confdir, panel/selector width
+src/config.zig      ZON config + defaults/validation: theme palette, font + font_size, UI toggles
+                    (including uppercase), clock/date formats, background image/scaling/dim,
+                    pam service/confdir, panel/selector width
 src/ui.zig          pure UI state: password editing, action selector cycling/confirm, attempts/
                     error/caps/action status, clock formatting + tick scheduling, row model,
                     preview states

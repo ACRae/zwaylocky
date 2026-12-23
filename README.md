@@ -17,7 +17,8 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   exit, and termination signals ignored while locked (a stray SIGTERM/SIGPIPE cannot strand or
   prematurely tear down a locked session).
 * **ly-inspired layout**:
-  * centered single-line box (660×371 px at 1080p); big **block-ASCII clock** (Cairo square
+  * centered single-line box sized from `panel_width` cells (≈495×283 px at the default
+    `font_size = 11` on 1080p); big **block-ASCII clock** (Cairo square
     glyphs for `0`–`9`, colon and spaces — same style as the old `zwaylocky` logo, falling
     back to large Pango text for unsupported formats), with date (`%Y-%m-%d`) centered
     directly beneath at the original tight spacing;
@@ -29,8 +30,9 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
     chevrons padded in from the sides): `unlock` → `suspend` → `shutdown` → `logout` →
     `reboot`; Enter confirms;
   * fixed, non-editable `login : acrae@nixos` row;
-  * `password :` row (masked `•` bullets + block cursor) shown **only when unlock is
-    selected**; other actions hide it while keeping the panel size stable;
+  * `password :` row (one aligned `*` per character + block cursor) shown **only when unlock
+    is selected**; other actions hide it while keeping the panel size stable. Holding
+    Backspace repeats using sway's `repeat_info` (40 Hz / 250 ms on this machine);
   * bottom row: status messages (`Caps Lock Is On`, `Checking…`, PAM errors + attempt count,
     action status) on the left and the active keyboard-layout indicator (`English (US)`) on
     the right, vertically centered on the same line. No key hints. Equal full-line vertical
@@ -50,6 +52,9 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   Cairo with `fill` / `fit` / `stretch` / `center` scaling and an optional dim overlay; a bad
   image falls back to solid. No built-in screenshot/blur: `contrib/zwaylocky-blur` keeps the
   grim + ImageMagick blur + already-locked guard workflow.
+* **Configurable UI text size**: `font` sets the Pango family/style and `font_size` (default
+  `11.0` pt) sets the body text size for date, action selector, login, password, status and
+  layout indicator; the block-ASCII clock scales with the cell grid.
 * **Async PAM authentication**: libpam via extern declarations on a detached worker thread
   with a pipe wakeup, so a slow PAM module never freezes the UI. Own `zwaylocky` PAM service
   (override with `--pam-service`, e.g. `swaylock`); friendly failures/attempts; fixed-size
@@ -102,7 +107,8 @@ override it. Defaults are baked in, so the file is optional:
 ```zig
 .{
     .pam_service = "zwaylocky",
-    .font = "JetBrainsMono Nerd Font 14", // monospace; used for all Pango text
+    .font = "JetBrainsMono Nerd Font", // monospace family/style; size comes from font_size
+    .font_size = 11.0,                  // points, applies to date/action/login/password/status/layout
     .time_format = "%H:%M",
     .date_format = "%Y-%m-%d",
     .theme = .{

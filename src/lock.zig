@@ -137,6 +137,10 @@ pub const Lock = struct {
     auth_write_fd: std.posix.fd_t = -1,
     auth_pending: bool = false,
 
+    repeat_key: u32 = 0,
+    repeat_due_ms: i64 = 0,
+    repeat_interval_ms: i64 = 40,
+
     user_host_buf: [160]u8 = @splat(0),
     clock_buf: [64]u8 = @splat(0),
     date_buf: [128]u8 = @splat(0),
@@ -418,7 +422,7 @@ pub const Lock = struct {
         };
         const slot = &s.slots[idx];
         const pixels: [*]u8 = mem.ptr + slot.offset;
-        var canvas = render.Canvas.init(self.gpa, pixels, s.buf_w, s.buf_h, s.buf_scale, self.cfg.font) catch |err| {
+        var canvas = render.Canvas.init(self.gpa, pixels, s.buf_w, s.buf_h, s.buf_scale, self.cfg.font, self.cfg.font_size) catch |err| {
             self.debug("canvas init failed: {s}", .{@errorName(err)});
             s.needs_redraw = true;
             return;
@@ -580,6 +584,7 @@ pub const Lock = struct {
         self.state.auth_state = .checking;
         self.state.input_disabled = true;
         self.auth_pending = true;
+        self.repeat_key = 0;
         self.markDirty();
 
         const thread = std.Thread.spawn(.{ .stack_size = 1 << 20 }, pam.workerMain, .{ &self.job, self.auth_write_fd }) catch |err| {
@@ -621,23 +626,80 @@ pub const Lock = struct {
         self.markDirty();
     }
 
-    fn handleKeyEvent(self: *Lock, ev: wayland.Event) void {
-        if (ev.payload.len < 16) return;
-        const key = std.mem.readInt(u32, ev.payload[8..12], .little);
-        const key_state = std.mem.readInt(u32, ev.payload[12..16], .little);
-        // 1 = pressed, 2 = repeated (compositor key repeat); ignore releases.
-        if (key_state != 1 and key_state != 2) return;
+    fn dispatchKey(self: *Lock, key: u32, is_repeat: bool) ui.KeyOutcome {
         var kbuf: [16]u8 = undefined;
         const text = self.display.keyboard_map.keyText(key, &kbuf);
         const sym = self.display.keyboard_map.oneSym(key);
         const ctrl = self.display.keyboard_map.ctrlActive();
-        const outcome = self.state.handleKey(.{ .keysym = sym, .text = text, .ctrl = ctrl });
+        const outcome = self.state.handleKey(.{ .keysym = sym, .text = text, .ctrl = ctrl, .repeat = is_repeat });
         switch (outcome) {
             .ignored => {},
             .changed => self.markDirty(),
             .submit => self.beginAuth(),
             .confirm_action => self.executeAction(),
         }
+        return outcome;
+    }
+
+    fn keyRepeatable(self: *Lock, key: u32) bool {
+        const map = &self.display.keyboard_map;
+        const sym = map.oneSym(key);
+        if (sym == ui.keysym_backspace) return true;
+        if (sym == ui.keysym_return or sym == ui.keysym_kp_enter or sym == ui.keysym_escape or
+            sym == ui.keysym_left or sym == ui.keysym_right) return false;
+        if (self.state.action != .unlock or self.state.input_disabled) return false;
+        var kbuf: [16]u8 = undefined;
+        const text = map.keyText(key, &kbuf);
+        if (text.len == 0) return false;
+        for (text) |c| {
+            if (c < 0x20 or c == 0x7f) return false;
+        }
+        return true;
+    }
+
+    fn startRepeatIfNeeded(self: *Lock, key: u32, outcome: ui.KeyOutcome) void {
+        if (outcome == .ignored) return;
+        if (!self.keyRepeatable(key)) return;
+        const rate: i64 = if (self.display.repeat_rate > 0) self.display.repeat_rate else 25;
+        const delay: i64 = if (self.display.repeat_delay >= 0) self.display.repeat_delay else 600;
+        self.repeat_interval_ms = @max(10, @divTrunc(1000, rate));
+        self.repeat_due_ms = Io.Clock.awake.now(self.io).toMilliseconds() + delay;
+        self.repeat_key = key;
+    }
+
+    fn tickRepeat(self: *Lock) void {
+        if (self.repeat_key == 0) return;
+        const now = Io.Clock.awake.now(self.io).toMilliseconds();
+        if (now < self.repeat_due_ms) return;
+        if (!self.keyRepeatable(self.repeat_key)) {
+            self.repeat_key = 0;
+            return;
+        }
+        const outcome = self.dispatchKey(self.repeat_key, true);
+        if (outcome == .ignored) {
+            self.repeat_key = 0;
+            return;
+        }
+        self.repeat_due_ms = now + self.repeat_interval_ms;
+    }
+
+    fn handleKeyEvent(self: *Lock, ev: wayland.Event) void {
+        if (ev.payload.len < 16) return;
+        const key = std.mem.readInt(u32, ev.payload[8..12], .little);
+        const key_state = std.mem.readInt(u32, ev.payload[12..16], .little);
+        if (key_state == 0) {
+            // Released: stop repeating this key.
+            if (key == self.repeat_key) self.repeat_key = 0;
+            return;
+        }
+        // Ignore compositor-generated repeats (state 2): we implement repeat
+        // ourselves from wl_keyboard.repeat_info so holding Backspace always
+        // deletes continuously and non-repeatable keys (Enter/Esc/arrows) are
+        // never repeated.
+        if (key_state != 1) return;
+        self.repeat_key = 0;
+        const outcome = self.dispatchKey(key, false);
+        self.startRepeatIfNeeded(key, outcome);
     }
 
     fn handleConfigure(self: *Lock, s: *Surface, ev: wayland.Event) void {
@@ -800,7 +862,12 @@ pub const Lock = struct {
             }
             self.drawPending();
 
-            const timeout_i64: i64 = @max(0, @min(1000, self.next_tick_ms - Io.Clock.awake.now(self.io).toMilliseconds()));
+            const now_loop = Io.Clock.awake.now(self.io).toMilliseconds();
+            var timeout_i64: i64 = @max(0, @min(1000, self.next_tick_ms - now_loop));
+            if (self.repeat_key != 0) {
+                const rep_timeout = self.repeat_due_ms - now_loop;
+                if (rep_timeout < timeout_i64) timeout_i64 = @max(0, rep_timeout);
+            }
             var fds = [_]std.posix.pollfd{
                 .{ .fd = self.display.fd, .events = std.posix.POLL.IN, .revents = 0 },
                 .{ .fd = self.auth_read_fd, .events = std.posix.POLL.IN, .revents = 0 },
@@ -821,6 +888,8 @@ pub const Lock = struct {
                     self.handleAuthResult();
                 }
             }
+            if (self.done) break;
+            self.tickRepeat();
             if (self.done) break;
             if (self.display.takeInputChanged()) self.refreshInputState();
             self.drawPending();

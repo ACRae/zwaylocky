@@ -6,6 +6,11 @@
   per-output lock surfaces, configure/ack ordering, double-buffered ARGB8888 wl_shm buffers,
   output hotplug and integer scaling, `locked`/`finished` handling, `unlock_and_destroy` +
   sync, and termination signals ignored while locked.
+- Configurable body font: `font` family/style + `font_size` points (default 11.0), applied to
+  date/action/login/password/status/layout; cell metrics and the block-ASCII clock scale with
+  it. Password mask uses per-cell `*` characters plus an aligned Cairo block cursor (fixes
+  cursor drift); client-side key repeat from `wl_keyboard.repeat_info` fixes holding Backspace
+  (Enter/Esc/arrows never repeat).
 - Redesigned ly-inspired Cairo/Pango panel matching the user mockup: centered single-line
   box; big block-ASCII clock (Cairo-square digits, same style as the old zwaylocky logo, with
   large Pango fallback for unsupported formats); date (`%Y-%m-%d`) beneath; centered
@@ -19,14 +24,14 @@
   everything lowercase (`login :`, `shutdown`, `caps lock is on`, `english (us)`).
   Spacing tuned from visual feedback: restored full-line spacing around the action selector,
   login and password rows, restored tight clock→date gap, 1.25× block clock, centered action
-  label with padded chevrons, 660×371 px panel.
+  label with padded chevrons, ≈495×283 px panel at font_size 11.
 - Action selector: `unlock`, `suspend`, `shutdown`, `logout`, `reboot` cycled with Left/Right,
   confirmed with Enter (repeats ignored). Unlock submits PAM; the other actions hide the
   password row and run the existing power-menu commands (`systemctl suspend`,
   `systemctl poweroff`, `swaymsg exit`, `systemctl reboot`). Esc returns to unlock; typing is
   ignored outside unlock.
 - ZON configuration (`theme` without logo/field, `ui` toggles including `show_login`, padding,
-  `padding_x` default 2, `panel_width` default 55 cells (≈660×371 px at 1080p),
+  `padding_x` default 2, `panel_width` default 55 cells, `font_size` default 11.0 (≈495×283 px at 1080p),
   `selector_width` default 42 cells (centered action label, padded chevrons), `uppercase`
   (default true) to switch all labels/actions/statuses/layout between Title Case and lowercase,
   font, clock/date formats,
