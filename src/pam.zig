@@ -139,9 +139,9 @@ pub fn authenticateIn(service: [:0]const u8, username: [:0]const u8, password: [
 pub fn messageForCode(code: c_int) []const u8 {
     return switch (code) {
         PAM_MAXTRIES => "Too many attempts",
-        PAM_AUTHINFO_UNAVAIL => "Authentication service unavailable",
+        PAM_AUTHINFO_UNAVAIL => "Auth service unavailable",
         PAM_USER_UNKNOWN => "Unknown user",
-        PAM_OPEN_ERR, PAM_SYMBOL_ERR, PAM_SERVICE_ERR, PAM_SYSTEM_ERR, PAM_BUF_ERR, PAM_CONV_ERR, PAM_ABORT => "Authentication service error",
+        PAM_OPEN_ERR, PAM_SYMBOL_ERR, PAM_SERVICE_ERR, PAM_SYSTEM_ERR, PAM_BUF_ERR, PAM_CONV_ERR, PAM_ABORT => "Auth service error",
         else => "Authentication failed",
     };
 }
@@ -283,8 +283,8 @@ test "conversation rejects unknown prompt styles and bad counts" {
 test "PAM error code mapping" {
     try std.testing.expectEqualStrings("Authentication failed", messageForCode(PAM_AUTH_ERR));
     try std.testing.expectEqualStrings("Too many attempts", messageForCode(PAM_MAXTRIES));
-    try std.testing.expectEqualStrings("Authentication service unavailable", messageForCode(PAM_AUTHINFO_UNAVAIL));
-    try std.testing.expectEqualStrings("Authentication service error", messageForCode(PAM_SERVICE_ERR));
+    try std.testing.expectEqualStrings("Auth service unavailable", messageForCode(PAM_AUTHINFO_UNAVAIL));
+    try std.testing.expectEqualStrings("Auth service error", messageForCode(PAM_SERVICE_ERR));
     try std.testing.expectEqualStrings("Unknown user", messageForCode(PAM_USER_UNKNOWN));
 }
 

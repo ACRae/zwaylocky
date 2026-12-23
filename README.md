@@ -17,17 +17,19 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   exit, and termination signals ignored while locked (a stray SIGTERM/SIGPIPE cannot strand or
   prematurely tear down a locked session).
 * **ly-inspired layout**:
-  * centered single-line box; big **block-ASCII clock** (Cairo square glyphs for `0`–`9`,
-    colon and spaces — same style as the old `zwaylocky` logo, falling back to large Pango
-    text for unsupported formats), with date (`%Y-%m-%d`) centered beneath;
-  * centered `< action >` selector cycled with **←/→**: `unlock` → `suspend` → `shutdown` →
-    `logout` → `reboot`; Enter confirms;
+  * centered single-line box (660×307 px at 1080p); big **block-ASCII clock** (Cairo square
+    glyphs for `0`–`9`, colon and spaces — same style as the old `zwaylocky` logo, falling
+    back to large Pango text for unsupported formats), with date (`%Y-%m-%d`) centered
+    directly beneath at the original tight spacing;
+  * centered `< action >` selector cycled with **←/→** (action label centered on screen,
+    chevrons padded in from the sides): `unlock` → `suspend` → `shutdown` → `logout` →
+    `reboot`; Enter confirms;
   * fixed, non-editable `login : acrae@nixos` row;
   * `password :` row (masked `•` bullets + block cursor) shown **only when unlock is
     selected**; other actions hide it while keeping the panel size stable;
-  * status line for `Checking…`, `Authentication failed — attempt N`, Caps Lock warning, and
-    action status (`Suspending…`, `Shutting down…`, `Logging out…`, `Rebooting…`);
-  * bottom footer: active keyboard-layout indicator (`English (US)`) only, right-aligned.
+  * bottom row: status messages (`Caps Lock is on`, `Checking…`, PAM errors + attempt count,
+    action status) on the left and the active keyboard-layout indicator (`English (US)`) on
+    the right, vertically centered on the same line. No key hints.
 * **Actions** match the existing power-menu commands:
   * `unlock`: Enter submits the password through PAM; Esc/Ctrl+U clears; Ctrl+W deletes a word.
   * `suspend`: `systemctl suspend` (the lock stays active across suspend/resume).
@@ -124,7 +126,7 @@ override it. Defaults are baked in, so the file is optional:
         .padding_x = 2,      // cells
         .padding_y = 1,      // lines
         .panel_width = 55,   // desired total panel width in cells; 0 = auto
-        .selector_width = 50, // < action > row width in cells; 0 = content width
+        .selector_width = 42, // < action > row width in cells; 0 = content width
     },
 }
 ```

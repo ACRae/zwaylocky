@@ -9,7 +9,8 @@ replaces the `swaylock` + `swaylock-blur` setup on this NixOS + sway machine wit
 hard-edged TUI panel over a solid Catppuccin Mocha background or optional blurred PNG:
 big block-ASCII clock (Cairo squares), date, `< action >` selector (unlock, suspend, shutdown,
 logout, reboot), fixed `login : user@host`, a `password :` row shown only in unlock mode,
-status/error line and a bottom keyboard-layout indicator (no key hints). It locks via
+bottom row with status messages left (Caps Lock/checking/errors/action status) and the
+keyboard-layout indicator right, vertically centered on one line (no key hints). It locks via
 `ext-session-lock-v1` and authenticates via PAM on a worker thread.
 
 The North Star:
@@ -65,7 +66,7 @@ src/ui.zig          pure UI state: password editing, action selector cycling/con
                     preview states
 src/render.zig      Cairo/Pango renderer: background (solid/PNG+dim), single-line panel, block-
                     ASCII clock (Cairo squares), date, < action > selector, fixed login, unlock-
-                    only password bullets+cursor, status line, footer layout indicator, preview PNG
+                    only password bullets+cursor, bottom status/layout row, preview PNG
 src/background.zig  PNG scaling math (fill/fit/stretch/center) + dim alpha
 src/wayland.zig     raw Wayland client: display/registry, wl_compositor, wl_shm, wl_seat/keyboard/
                     pointer, wl_output, ext_session_lock_manager_v1/lock/lock_surface, sync

@@ -263,7 +263,7 @@ pub fn formatUserHost(buf: []u8, user: []const u8, host: []const u8) []const u8 
 
 // --- rows --------------------------------------------------------------------------
 
-pub const RowKind = enum { spacer, gap, clock, date, action, login, password, status, footer };
+pub const RowKind = enum { spacer, gap, clock, date, action, login, password, footer };
 
 pub const Row = struct {
     kind: RowKind,
@@ -332,12 +332,13 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
     } else if (state.action_status.len > 0) {
         status_text = state.action_status;
     }
-    rows.push(.{ .kind = .status, .text = status_text });
 
+    // Status messages share the bottom row with the keyboard-layout indicator:
+    // status on the left, layout on the right, vertically centered together.
     const layout_text = if (cfg.ui.show_layout) texts.layout else "";
-    if (layout_text.len > 0) {
+    if (cfg.ui.show_layout or status_text.len > 0) {
         rows.push(.{ .kind = .gap });
-        rows.push(.{ .kind = .footer, .right_text = layout_text });
+        rows.push(.{ .kind = .footer, .text = status_text, .right_text = layout_text });
     }
 
     return rows;
@@ -553,14 +554,13 @@ test "rows follow the mockup layout and toggles" {
     };
 
     const idle_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    const expected = [_]RowKind{ .clock, .date, .gap, .action, .gap, .login, .gap, .password, .status, .gap, .footer };
+    const expected = [_]RowKind{ .clock, .date, .gap, .action, .gap, .login, .gap, .password, .gap, .footer };
     try std.testing.expectEqual(expected.len, idle_rows.len);
     for (expected, idle_rows) |want, row| try std.testing.expectEqual(want, row.kind);
     try std.testing.expectEqualStrings("unlock", idle_rows[3].text);
     try std.testing.expectEqualStrings("acrae@nixos", idle_rows[5].text);
-    try std.testing.expectEqualStrings("", idle_rows[8].text);
-    try std.testing.expectEqualStrings("", idle_rows[10].text);
-    try std.testing.expectEqualStrings("English (US)", idle_rows[10].right_text);
+    try std.testing.expectEqualStrings("", idle_rows[9].text);
+    try std.testing.expectEqualStrings("English (US)", idle_rows[9].right_text);
 
     // Action views keep the same rows; only the action label/status change.
     s.action = .@"suspend";
@@ -568,7 +568,7 @@ test "rows follow the mockup layout and toggles" {
     const suspend_rows = buildRows(&cfg, &s, texts, &scratch).slice();
     try std.testing.expectEqual(expected.len, suspend_rows.len);
     try std.testing.expectEqualStrings("suspend", suspend_rows[3].text);
-    try std.testing.expectEqualStrings("Suspending…", suspend_rows[8].text);
+    try std.testing.expectEqualStrings("Suspending…", suspend_rows[9].text);
     try std.testing.expectEqual(RowKind.password, suspend_rows[7].kind);
 
     // Caps warning in status row.
@@ -576,7 +576,8 @@ test "rows follow the mockup layout and toggles" {
     s.action_status = "";
     s.caps_lock = true;
     const caps_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Caps Lock is on", caps_rows[8].text);
+    try std.testing.expectEqualStrings("Caps Lock is on", caps_rows[9].text);
+    try std.testing.expectEqualStrings("English (US)", caps_rows[9].right_text);
 
     // Failed auth status.
     s.caps_lock = false;
@@ -584,11 +585,11 @@ test "rows follow the mockup layout and toggles" {
     s.attempts = 2;
     s.error_message = "Authentication failed";
     const failed_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Authentication failed — attempt 2", failed_rows[8].text);
+    try std.testing.expectEqualStrings("Authentication failed — attempt 2", failed_rows[9].text);
 
     s.auth_state = .checking;
     const checking_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Checking…", checking_rows[8].text);
+    try std.testing.expectEqualStrings("Checking…", checking_rows[9].text);
 
     // Minimal config hides the extras and the footer.
     var min_cfg: config.Config = .{};

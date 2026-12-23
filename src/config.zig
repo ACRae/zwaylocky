@@ -30,7 +30,7 @@ pub const UiConfig = struct {
     /// Desired total panel width in monospace cells (0 = auto).
     panel_width: i32 = 55,
     /// Width of the `< action >` selector row in cells (0 = full content width).
-    selector_width: i32 = 50,
+    selector_width: i32 = 42,
 };
 
 pub const BackgroundConfig = struct {
@@ -150,7 +150,7 @@ test "default config values" {
     try std.testing.expect(cfg.ui.show_clock);
     try std.testing.expect(cfg.ui.show_layout);
     try std.testing.expectEqual(@as(i32, 55), cfg.ui.panel_width);
-    try std.testing.expectEqual(@as(i32, 50), cfg.ui.selector_width);
+    try std.testing.expectEqual(@as(i32, 42), cfg.ui.selector_width);
     try std.testing.expect(validate(&cfg));
 }
 

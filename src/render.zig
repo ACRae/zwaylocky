@@ -166,8 +166,8 @@ fn clockBlockPx(canvas: *const Canvas, content_w: i32, cols: i32) i32 {
 }
 
 fn clockGap(canvas: *const Canvas) i32 {
-    // Clear separation between the big clock and the date.
-    return canvas.line_h;
+    // Original tighter gap between the clock and the date.
+    return @max(2 * canvas.scale, @divTrunc(canvas.line_h, 3));
 }
 
 fn smallGap(canvas: *const Canvas) i32 {
@@ -654,11 +654,12 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
             },
             .action => {
                 const arrow_w = canvas.measure(.base, "<").width;
+                const label_w = canvas.measure(.base, row.text).width;
                 const sel_x = l.content_x + centeredOffset(l.content_w, l.selector_w);
                 const ty = verticalTextY(y, row_h, m.height);
                 canvas.drawText(.base, @floatFromInt(sel_x), @floatFromInt(ty), "<", palette.muted);
                 canvas.drawText(.base, @floatFromInt(sel_x + l.selector_w - arrow_w), @floatFromInt(ty), ">", palette.muted);
-                const label_x = sel_x + arrow_w + canvas.cell_w;
+                const label_x = sel_x + centeredOffset(l.selector_w, label_w);
                 canvas.drawText(.base, @floatFromInt(label_x), @floatFromInt(ty), row.text, palette.text);
             },
             .login => {
@@ -669,23 +670,17 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
                 canvas.drawText(.base, @floatFromInt(l.content_x + label_m.width), @floatFromInt(ty), row.text, palette.text);
             },
             .password => drawPasswordRow(canvas, l, y, state, palette),
-            .status => {
-                if (row.text.len > 0) {
-                    const ty = verticalTextY(y, row_h, m.height);
+            .footer => {
+                const left_w = canvas.measure(.base, row.text).width;
+                const right_w = canvas.measure(.base, row.right_text).width;
+                const ty = verticalTextY(y, row_h, m.height);
+                if (left_w > 0) {
                     const color: Rgb = if (state.action == .unlock) blk: {
                         if (state.auth_state == .failed) break :blk palette.err;
                         if (state.caps_lock and std.mem.eql(u8, row.text, "Caps Lock is on")) break :blk palette.warning;
                         break :blk palette.muted;
                     } else if (state.action_status_error) palette.err else palette.muted;
                     canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), row.text, color);
-                }
-            },
-            .footer => {
-                const left_w = canvas.measure(.base, row.text).width;
-                const right_w = canvas.measure(.base, row.right_text).width;
-                const ty = verticalTextY(y, row_h, m.height);
-                if (left_w > 0) {
-                    canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), row.text, palette.muted);
                 }
                 if (right_w > 0) {
                     const rx = l.content_x + l.content_w - right_w;

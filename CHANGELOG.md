@@ -11,18 +11,20 @@
   large Pango fallback for unsupported formats); date (`%Y-%m-%d`) beneath; centered
   `< action >` selector; fixed non-editable `login : user@host` row; `password :` bullets +
   cursor shown only in unlock mode (reserved row keeps the panel size stable); reserved
-  status row for `Checking…`/PAM errors/attempts/Caps Lock warning/action status; bottom
-  footer with only the keyboard-layout indicator (key hints removed by request).
+  bottom row with status messages (`Checking…`, PAM errors/attempts, Caps Lock warning,
+  action status) on the left and the keyboard-layout indicator on the right, vertically
+  centered together (no key hints, no separate status row).
   Spacing tuned from visual feedback: tighter gaps between action selector/login/password,
-  larger gap between clock and date, 1.25× block clock, compact 660×351 px panel.
+  restored tight clock→date gap, 1.25× block clock, centered action label with padded
+  chevrons, compact 660×307 px panel.
 - Action selector: `unlock`, `suspend`, `shutdown`, `logout`, `reboot` cycled with Left/Right,
   confirmed with Enter (repeats ignored). Unlock submits PAM; the other actions hide the
   password row and run the existing power-menu commands (`systemctl suspend`,
   `systemctl poweroff`, `swaymsg exit`, `systemctl reboot`). Esc returns to unlock; typing is
   ignored outside unlock.
 - ZON configuration (`theme` without logo/field, `ui` toggles including `show_login`, padding,
-  `padding_x` default 2, `panel_width` default 55 cells (≈660×351 px at 1080p, ~20% smaller),
-  `selector_width` default 50 cells, font, clock/date formats,
+  `padding_x` default 2, `panel_width` default 55 cells (≈660×307 px at 1080p),
+  `selector_width` default 42 cells (centered action label, padded chevrons), font, clock/date formats,
   background image/scaling/dim, `pam_service`/`pam_confdir`) with CLI overrides and validation.
 - PNG wallpaper background via Cairo (`fill`/`fit`/`stretch`/`center`, dim overlay, solid
   fallback); `-i`, `-s`, `-c` flags.
