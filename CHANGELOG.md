@@ -14,16 +14,16 @@
   bottom row with status messages (`Checking…`, PAM errors/attempts, Caps Lock warning,
   action status) on the left and the keyboard-layout indicator on the right, vertically
   centered together (no key hints, no separate status row).
-  Spacing tuned from visual feedback: tighter gaps between action selector/login/password,
-  restored tight clock→date gap, 1.25× block clock, centered action label with padded
-  chevrons, compact 660×307 px panel.
+  Spacing tuned from visual feedback: restored full-line spacing around the action selector,
+  login and password rows, restored tight clock→date gap, 1.25× block clock, centered action
+  label with padded chevrons, 660×355 px panel.
 - Action selector: `unlock`, `suspend`, `shutdown`, `logout`, `reboot` cycled with Left/Right,
   confirmed with Enter (repeats ignored). Unlock submits PAM; the other actions hide the
   password row and run the existing power-menu commands (`systemctl suspend`,
   `systemctl poweroff`, `swaymsg exit`, `systemctl reboot`). Esc returns to unlock; typing is
   ignored outside unlock.
 - ZON configuration (`theme` without logo/field, `ui` toggles including `show_login`, padding,
-  `padding_x` default 2, `panel_width` default 55 cells (≈660×307 px at 1080p),
+  `padding_x` default 2, `panel_width` default 55 cells (≈660×355 px at 1080p),
   `selector_width` default 42 cells (centered action label, padded chevrons), font, clock/date formats,
   background image/scaling/dim, `pam_service`/`pam_confdir`) with CLI overrides and validation.
 - PNG wallpaper background via Cairo (`fill`/`fit`/`stretch`/`center`, dim overlay, solid

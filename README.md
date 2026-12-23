@@ -17,7 +17,7 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   exit, and termination signals ignored while locked (a stray SIGTERM/SIGPIPE cannot strand or
   prematurely tear down a locked session).
 * **ly-inspired layout**:
-  * centered single-line box (660×307 px at 1080p); big **block-ASCII clock** (Cairo square
+  * centered single-line box (660×355 px at 1080p); big **block-ASCII clock** (Cairo square
     glyphs for `0`–`9`, colon and spaces — same style as the old `zwaylocky` logo, falling
     back to large Pango text for unsupported formats), with date (`%Y-%m-%d`) centered
     directly beneath at the original tight spacing;

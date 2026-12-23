@@ -121,11 +121,11 @@ ZON
         check_pixel "$name" 0 0 'srgb(30,30,46)'
         check_centered "$name"
     done
-    check_centered unlock 660 307
-    check_centered suspend 660 307
-    check_centered shutdown 660 307
-    check_centered logout 660 307
-    check_centered reboot 660 307
+    check_centered unlock 660 355
+    check_centered suspend 660 355
+    check_centered shutdown 660 355
+    check_centered logout 660 355
+    check_centered reboot 660 355
     if [ "$(magick "$out/unlock.png" -format '%[pixel:p{960,540}]' info:)" = 'srgb(30,30,46)' ]; then
         echo "FAIL unlock: center pixel is background (panel missing)"; fail=1
     fi

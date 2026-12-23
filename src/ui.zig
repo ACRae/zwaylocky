@@ -305,13 +305,13 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
     if (cfg.ui.show_date and texts.date.len > 0) {
         rows.push(.{ .kind = .date, .text = texts.date });
     }
-    rows.push(.{ .kind = .gap });
+    rows.push(.{ .kind = .spacer });
     rows.push(.{ .kind = .action, .text = actionName(state.action) });
-    rows.push(.{ .kind = .gap });
+    rows.push(.{ .kind = .spacer });
     if (cfg.ui.show_login and texts.login.len > 0) {
         rows.push(.{ .kind = .login, .text = texts.login });
     }
-    rows.push(.{ .kind = .gap });
+    rows.push(.{ .kind = .spacer });
     // Password row is always reserved so the panel size stays stable across actions;
     // the renderer only draws it while the unlock action is selected.
     rows.push(.{ .kind = .password });
@@ -554,7 +554,7 @@ test "rows follow the mockup layout and toggles" {
     };
 
     const idle_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    const expected = [_]RowKind{ .clock, .date, .gap, .action, .gap, .login, .gap, .password, .gap, .footer };
+    const expected = [_]RowKind{ .clock, .date, .spacer, .action, .spacer, .login, .spacer, .password, .gap, .footer };
     try std.testing.expectEqual(expected.len, idle_rows.len);
     for (expected, idle_rows) |want, row| try std.testing.expectEqual(want, row.kind);
     try std.testing.expectEqualStrings("unlock", idle_rows[3].text);
