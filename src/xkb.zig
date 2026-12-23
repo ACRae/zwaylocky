@@ -99,6 +99,13 @@ pub const Keyboard = struct {
         return xkb_state_mod_name_is_active(st, "Control", xkb_state_mods_effective) > 0;
     }
 
+    /// Super/Mod4 active (used for Mod+Space layout cycling).
+    pub fn mod4Active(self: *Keyboard) bool {
+        const st = self.state orelse return false;
+        if (xkb_state_mod_name_is_active(st, "Mod4", xkb_state_mods_effective) > 0) return true;
+        return xkb_state_mod_name_is_active(st, "Super", xkb_state_mods_effective) > 0;
+    }
+
     /// Active layout name from the keymap (display name supplied by sway, e.g.
     /// "Portuguese" / "English (US)"). Returned slice borrows the keymap and is
     /// valid until the next loadKeymap/deinit.
@@ -120,6 +127,7 @@ test "xkb wrapper is safe without a keymap" {
     try std.testing.expectEqual(@as(u32, 0), k.oneSym(30));
     try std.testing.expect(!k.capsLock());
     try std.testing.expect(!k.ctrlActive());
+    try std.testing.expect(!k.mod4Active());
     try std.testing.expectEqualStrings("", k.layoutName());
     k.updateModifiers(0, 0, 0, 1);
     try std.testing.expectEqual(@as(u32, 1), k.layout_group);

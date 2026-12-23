@@ -69,7 +69,7 @@ pub fn lowercaseInto(buf: []u8, text: []const u8) []const u8 {
 }
 
 /// Title-Cases every word of `text` into `buf` (lowercasing the rest),
-/// e.g. "authentication failed — attempt 2" -> "Authentication Failed — Attempt 2".
+/// e.g. "authentication failed" -> "Authentication Failed".
 /// Returns `text` unchanged if it does not fit.
 pub fn titleCaseInto(buf: []u8, text: []const u8) []const u8 {
     if (text.len > buf.len) return text;
@@ -143,7 +143,6 @@ pub const UiState = struct {
     password: [max_password_bytes + 1]u8 = @splat(0),
     password_len: usize = 0,
     auth_state: AuthState = .idle,
-    attempts: u32 = 0,
     error_message: []const u8 = "",
     caps_lock: bool = false,
     input_disabled: bool = false,
@@ -352,8 +351,8 @@ pub const RowTexts = struct {
     layout: []const u8 = "",
 };
 
-/// Build the ordered content rows for the panel. `scratch` receives the
-/// formatted error/attempts string.
+/// Build the ordered content rows for the panel. `scratch` receives formatted
+/// status/layout strings in Title Case or lowercase.
 pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTexts, scratch: []u8) Rows {
     var rows: Rows = .{};
 
@@ -380,19 +379,10 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
             status_text = if (cfg.ui.uppercase) "Checking…" else "checking…";
         } else if (cfg.ui.show_error and state.auth_state == .failed) {
             const raw_base = if (state.error_message.len > 0) state.error_message else "authentication failed";
-            var base: []const u8 = raw_base;
-            if (cfg.ui.uppercase and scratch.len >= 320) {
-                base = titleCaseInto(scratch[0..96], raw_base);
-            }
-            if (cfg.ui.show_attempts and state.attempts > 0 and scratch.len >= 320) {
-                const out = scratch[96..224];
-                status_text = if (cfg.ui.uppercase)
-                    std.mem.print(out, "{s} — Attempt {d}", .{ base, state.attempts }) catch base
-                else
-                    std.mem.print(out, "{s} — attempt {d}", .{ base, state.attempts }) catch base;
-            } else {
-                status_text = base;
-            }
+            status_text = if (cfg.ui.uppercase and scratch.len >= 320)
+                titleCaseInto(scratch[0..96], raw_base)
+            else
+                raw_base;
         } else if (cfg.ui.show_caps and state.caps_lock) {
             status_text = if (cfg.ui.uppercase) "Caps Lock Is On" else "caps lock is on";
         }
@@ -444,7 +434,6 @@ pub fn applyPreviewState(state: *UiState, cfg: *config.Config, preview: PreviewS
         },
         .failed => {
             state.auth_state = .failed;
-            state.attempts = 2;
             state.error_message = "authentication failed";
         },
         .caps => {
@@ -467,7 +456,6 @@ pub fn applyPreviewState(state: *UiState, cfg: *config.Config, preview: PreviewS
             cfg.ui.show_date = false;
             cfg.ui.show_login = false;
             cfg.ui.show_error = false;
-            cfg.ui.show_attempts = false;
             cfg.ui.show_caps = false;
             cfg.ui.show_layout = false;
         },
@@ -659,10 +647,9 @@ test "rows follow the mockup layout and toggles" {
     // Failed auth status.
     s.caps_lock = false;
     s.auth_state = .failed;
-    s.attempts = 2;
     s.error_message = "authentication failed";
     const failed_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Authentication Failed — Attempt 2", failed_rows[9].text);
+    try std.testing.expectEqualStrings("Authentication Failed", failed_rows[9].text);
 
     s.auth_state = .checking;
     const checking_rows = buildRows(&cfg, &s, texts, &scratch).slice();
@@ -678,10 +665,9 @@ test "rows follow the mockup layout and toggles" {
     try std.testing.expectEqualStrings("english (us)", low_rows[9].right_text);
     low_state.caps_lock = false;
     low_state.auth_state = .failed;
-    low_state.attempts = 2;
     low_state.error_message = "authentication failed";
     const low_failed = buildRows(&low_cfg, &low_state, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("authentication failed — attempt 2", low_failed[9].text);
+    try std.testing.expectEqualStrings("authentication failed", low_failed[9].text);
     low_state.auth_state = .idle;
     low_state.action = .shutdown;
     low_state.action_status = actionStatusText(.shutdown, false);
@@ -730,7 +716,7 @@ test "preview states" {
 test "case helpers" {
     var buf: [64]u8 = undefined;
     try std.testing.expectEqualStrings("english (us)", lowercaseInto(&buf, "English (US)"));
-    try std.testing.expectEqualStrings("Authentication Failed — Attempt 2", titleCaseInto(&buf, "authentication failed — attempt 2"));
+    try std.testing.expectEqualStrings("Authentication Failed", titleCaseInto(&buf, "authentication failed"));
     try std.testing.expectEqualStrings("Caps Lock Is On", titleCaseInto(&buf, "caps lock is on"));
     try std.testing.expectEqualStrings("Auth Service Unavailable", titleCaseInto(&buf, "auth service unavailable"));
     try std.testing.expectEqualStrings("Too Many Attempts", titleCaseInto(&buf, "too many attempts"));

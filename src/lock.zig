@@ -592,8 +592,7 @@ pub const Lock = struct {
             self.auth_pending = false;
             self.state.input_disabled = false;
             self.state.auth_state = .failed;
-            self.state.error_message = "Authentication unavailable";
-            self.state.attempts += 1;
+            self.state.error_message = "authentication unavailable";
             self.debug("PAM worker spawn failed: {s}", .{@errorName(err)});
             self.markDirty();
             return;
@@ -619,7 +618,6 @@ pub const Lock = struct {
             return;
         }
         self.state.error_message = pam.messageForCode(rc);
-        self.state.attempts += 1;
         self.state.auth_state = .failed;
         self.state.input_disabled = false;
         self.debug("PAM authentication failed (code {d}: {s})", .{ rc, self.state.error_message });
@@ -698,6 +696,16 @@ pub const Lock = struct {
         // never repeated.
         if (key_state != 1) return;
         self.repeat_key = 0;
+
+        // Mod+Space (Super+Space) cycles the compositor keyboard layout while
+        // locked, matching the sway config binding `input * xkb_switch_layout next`.
+        if (self.display.keyboard_map.mod4Active() and self.display.keyboard_map.oneSym(key) == ' ') {
+            if (self.spawnDetached("swaymsg", "input * xkb_switch_layout next")) {
+                self.debug("keyboard layout cycle requested", .{});
+            }
+            return;
+        }
+
         const outcome = self.dispatchKey(key, false);
         self.startRepeatIfNeeded(key, outcome);
     }

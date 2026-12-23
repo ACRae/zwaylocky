@@ -23,7 +23,6 @@ pub const UiConfig = struct {
     show_date: bool = true,
     show_login: bool = true,
     show_error: bool = true,
-    show_attempts: bool = true,
     show_caps: bool = true,
     show_layout: bool = true,
     /// true = Title Case labels/messages (Login, Shutdown, Caps Lock Is On);

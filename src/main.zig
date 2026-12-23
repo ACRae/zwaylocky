@@ -8,7 +8,7 @@ const ui = @import("ui.zig");
 const render = @import("render.zig");
 const lock = @import("lock.zig");
 
-pub const version = "0.1.1";
+pub const version = "0.1.2";
 
 pub const PreviewSize = struct { w: i32, h: i32 };
 

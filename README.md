@@ -3,7 +3,7 @@
 A lightweight, **ly-inspired** Wayland screen locker for **sway**, written in Zig 0.17. It
 locks through `ext-session-lock-v1` and renders a centered panel directly on Wayland with
 Cairo/Pango: a big block-ASCII clock, date, `< action >` selector (unlock, suspend, shutdown,
-logout, reboot), fixed `login : user@host`, a `password :` row shown only in unlock mode,
+logout, reboot), fixed `login: user@host`, a `password:` row shown only in unlock mode,
 status/error line, and footer hints + keyboard-layout indicator. Background is Catppuccin
 Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronously.
 
@@ -23,17 +23,17 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
     back to large Pango text for unsupported formats), with date (`%Y-%m-%d`) centered
     directly beneath at the original tight spacing;
   * `ui.uppercase` (default `true`) switches all labels, actions, statuses and the layout
-    indicator between **Title Case** (`Login :`, `Password :`, `Unlock`, `Shutdown`,
-    `Caps Lock Is On`, `English (US)`) and **lowercase** (`login :`, `password :`, `unlock`,
+    indicator between **Title Case** (`Login:`, `Password:`, `Unlock`, `Shutdown`,
+    `Caps Lock Is On`, `English (US)`) and **lowercase** (`login:`, `password:`, `unlock`,
     `shutdown`, `caps lock is on`, `english (us)`);
   * centered `< action >` selector cycled with **←/→** (action label centered on screen,
     chevrons padded in from the sides): `unlock` → `suspend` → `shutdown` → `logout` →
     `reboot`; Enter confirms;
-  * fixed, non-editable `login : acrae@nixos` row;
-  * `password :` row (one aligned `*` per character + block cursor) shown **only when unlock
+  * fixed, non-editable `login: acrae@nixos` row;
+  * `password:` row (one aligned `*` per character + block cursor) shown **only when unlock
     is selected**; other actions hide it while keeping the panel size stable. Holding
     Backspace repeats using sway's `repeat_info` (40 Hz / 250 ms on this machine);
-  * bottom row: status messages (`Caps Lock Is On`, `Checking…`, PAM errors + attempt count,
+  * bottom row: status messages (`Caps Lock Is On`, `Checking…`, PAM errors,
     action status) on the left and the active keyboard-layout indicator (`English (US)`) on
     the right, vertically centered on the same line. No key hints. Equal full-line vertical
     spacing separates login, password and this bottom row.
@@ -57,7 +57,7 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   layout indicator; the block-ASCII clock scales with the cell grid.
 * **Async PAM authentication**: libpam via extern declarations on a detached worker thread
   with a pipe wakeup, so a slow PAM module never freezes the UI. Own `zwaylocky` PAM service
-  (override with `--pam-service`, e.g. `swaylock`); friendly failures/attempts; fixed-size
+  (override with `--pam-service`, e.g. `swaylock`); friendly failure messages; fixed-size
   password buffers zeroed with volatile writes; nothing secret is logged.
 * **Drop-in for swayidle/power-off chains**: `-f/--daemonize` returns the parent 0 only after
   the compositor confirms `locked`; `--ready-fd FD` writes a newline at the same point, so
@@ -87,8 +87,10 @@ fill|fit|stretch|center`, `-c/--color HEX`, `-C/--config PATH`, `--pam-service N
 
 Controls: `←/→` cycle the action selector; `Enter` unlocks (unlock mode) or confirms the
 selected action; `Esc` returns to unlock or clears the password/error in unlock mode;
-printable UTF-8 types the password in unlock mode, Backspace deletes a codepoint, Ctrl+U
-clears, Ctrl+W deletes a word.
+`Mod+Space` (Super+Space) cycles the active keyboard layout via sway
+(`input * xkb_switch_layout next`), updating the bottom indicator; printable UTF-8 types the
+password in unlock mode, Backspace deletes a codepoint (hold to repeat), Ctrl+U clears,
+Ctrl+W deletes a word.
 
 Developer options (no Wayland or PAM needed):
 
@@ -131,7 +133,6 @@ override it. Defaults are baked in, so the file is optional:
         .show_date = true,
         .show_login = true,
         .show_error = true,
-        .show_attempts = true,
         .show_caps = true,
         .show_layout = true,
         .uppercase = true,   // true = Title Case (Login, Shutdown); false = lowercase (login, shutdown, english (us))

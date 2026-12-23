@@ -436,11 +436,11 @@ fn rowHeight(canvas: *Canvas, row: ui.Row) i32 {
 }
 
 fn fieldLabelPrefix(uppercase: bool) []const u8 {
-    return if (uppercase) "Password : " else "password : ";
+    return if (uppercase) "Password: " else "password: ";
 }
 
 fn loginLabelPrefix(uppercase: bool) []const u8 {
-    return if (uppercase) "Login : " else "login : ";
+    return if (uppercase) "Login: " else "login: ";
 }
 
 fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState, cfg: *const config.Config) RowMetric {
@@ -825,7 +825,7 @@ test "failed and caps states render their accent colors" {
     };
 
     {
-        var state: ui.UiState = .{ .auth_state = .failed, .attempts = 2, .error_message = "authentication failed" };
+        var state: ui.UiState = .{ .auth_state = .failed, .error_message = "authentication failed" };
         var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font, cfg.font_size);
         const fonts_ok = canvas.fonts_ok;
         render(&canvas, &cfg, &state, texts);

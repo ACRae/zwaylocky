@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.2 — 2026-12-23
+
+- Remove the space before the colon in the labels (`Login:`, `Password:` instead of
+  `Login :`, `Password :`; lowercase follows the same `login:`/`password:`).
+- Remove the failed-attempt counter from authentication errors (`Authentication Failed`
+  instead of `Authentication Failed — Attempt 2`) and drop the unused `show_attempts` option.
+- `Mod+Space` (Super+Space) cycles the keyboard layout while locked via sway's
+  `input * xkb_switch_layout next`, updating the bottom layout indicator.
+
 ## v0.1.1 — 2026-12-23
 
 - Configurable body font size: `.font` is the Pango family/style and `.font_size` (default
