@@ -48,7 +48,7 @@ IME/Compose, animations, themes/asset files. See `doc/plan.md` for the full list
 * `doc/plan.md` — vision, goals, environment survey, decisions D1–D17, architecture, event
   loop, panel layout, security, testing and visual verification, risks.
 * `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
-  M0–M5 done; v0.1.0 released at https://github.com/ACRae/zwaylocky (real-session acceptance to
+  M0–M5 done; v0.1.1 released at https://github.com/ACRae/zwaylocky (real-session acceptance to
   be confirmed after NixOS install).**
 * `doc/protocols.md` — verified `ext-session-lock-v1`, Wayland core, PAM, xkbcommon,
   Cairo/Pango and sway/NixOS facts, plus items to verify live.
@@ -131,7 +131,7 @@ git status -sb
 git log --oneline
 ```
 
-Remote: `origin` = https://github.com/ACRae/zwaylocky (branch `master`, tag `v0.1.0`). If plain
+Remote: `origin` = https://github.com/ACRae/zwaylocky (branch `master`, tag `v0.1.1`). If plain
 `git push` fails with a stale nix-store `gh` credential helper, push for that command only:
 
 ```sh
@@ -220,7 +220,7 @@ order: installed std source (`zig env` → `.std_dir`) → probe with `zig test`
 ## Nix / flake notes
 
 * `flake.nix` and `build.zig.zon` both carry `version` (currently `0.1.0`); when cutting a
-  release, bump both, update `CHANGELOG.md`, commit, run `nix build .`, and tag. v0.1.0 is
+  release, bump both, update `CHANGELOG.md`, commit, run `nix build .`, and tag. v0.1.1 is
   released (tag + GitHub release); real-session acceptance is confirmed by the user after
   installing from the flake/tag.
 * `flake.lock` is pinned to the same nixpkgs rev as i3status-zig/zingthingtray; keep it in
