@@ -245,18 +245,25 @@ pub const Display = struct {
     fn loadKeymapFd(self: *Display, fd: std.posix.fd_t, format: u32, size: u32) void {
         defer closeFd(fd);
         if (format != 1 or size == 0 or size > 2 * 1024 * 1024) return;
-        const alloc_size: usize = @as(usize, @intCast(size)) + 1;
-        const buf = self.gpa.alloc(u8, alloc_size) catch return;
+        // The compositor passes a memfd whose shared file offset is usually at
+        // EOF (it just wrote the keymap); read() would return 0. Map the fd
+        // instead, which ignores the file offset, then copy into a NUL-terminated
+        // buffer for xkbcommon.
+        const map_len: usize = @intCast(size);
+        const map = std.posix.mmap(
+            null,
+            map_len,
+            .{ .READ = true },
+            .{ .TYPE = .PRIVATE },
+            fd,
+            0,
+        ) catch return;
+        defer std.posix.munmap(map);
+        const buf = self.gpa.alloc(u8, map_len + 1) catch return;
         defer self.gpa.free(buf);
-        var total: usize = 0;
-        while (total < size) {
-            const n = std.posix.read(fd, buf[total..@intCast(size)]) catch break;
-            if (n == 0) break;
-            total += n;
-        }
-        if (total == 0) return;
-        buf[total] = 0;
-        const text: [:0]u8 = buf[0..total :0];
+        @memcpy(buf[0..map_len], map[0..map_len]);
+        buf[map_len] = 0;
+        const text: [:0]u8 = buf[0..map_len :0];
         self.keyboard_map.loadKeymap(text);
         self.input_changed = true;
     }

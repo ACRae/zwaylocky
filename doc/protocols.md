@@ -255,6 +255,9 @@ struct pam_conv {
   sends `unlock_and_destroy`, syncs and exits 0 while the nested sway session stays alive.
 * `wl_keyboard.keymap`/`modifiers`/`key` (pressed and repeated) work; the real sway keymap
   yields layout name `English (US)` (`xkb_keymap_layout_get_name`), shown in the footer.
+  The keymap fd must be `mmap`ed (not `read`): on the real session its shared file offset was
+  at EOF, so `read()` returned 0 and input silently stopped working until fixed (verified
+  live: layout `Portuguese` with `xkb_layout "pt,us"`, key `a` → `a`, Return keysym 65293).
   wtype's virtual keyboard keymap reloads the seat keymap with an empty layout name, so the
   indicator disappears during synthetic input (physical keyboard keeps it).
 * `wl_seat` capabilities create pointer+keyboard; pointer enter hides the cursor via

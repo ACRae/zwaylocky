@@ -367,6 +367,11 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
   takes `argv` slices and inherits the environment; resolve PATH executables before spawning
   to avoid the missing-executable zombie caveat, and reap detached children on a short-lived
   thread.
+* **Wayland keymap fd**: the compositor passes a memfd whose shared file offset can be at
+  EOF (it just wrote the keymap), so `read()` returns 0 and the keymap silently never loads.
+  `mmap` the fd (size bytes, `PROT_READ`, `MAP_PRIVATE`) and copy into a NUL-terminated buffer
+  before `xkb_keymap_new_from_string`; this is the robust path on real sway (nested sway had
+  reset the offset).
 * **xkbcommon**: `XKB_STATE_MODS_LOCKED = 1 << 2`, `XKB_STATE_MODS_EFFECTIVE = 1 << 3`;
   `xkb_state_mod_name_is_active(state, "Lock", locked)`, `xkb_state_key_get_one_sym`,
   `xkb_keymap_num_layouts`, `xkb_keymap_layout_get_name(keymap, group)`. The active layout
