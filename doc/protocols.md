@@ -202,9 +202,9 @@ struct pam_conv {
   `cairo_surface_status` before use; scale with `cairo_scale`/pattern matrix for
   fill/fit/stretch/center; dim with a black rectangle of alpha `dim`.
 * Pango cell metrics for the monospace grid: from the Pango context/font metrics
-  (`pango_font_metrics_get_approximate_digit_width`, ascent/descent, rounded up) so logo,
-  labels and box cell widths line up; draw the box frame as Cairo rectangles at grid
-  coordinates to stay independent of box-drawing glyph width.
+  (measured via Pango layout extents) drive padding/cell sizing; the block-ASCII clock uses
+  Cairo squares at 1.5×cell width (auto-shrunk to fit); the single-line box frame is drawn as
+  Cairo rectangles, independent of font glyph widths.
 * Offscreen preview: create Cairo image surface of the requested pixel size, call the same
   renderer, `cairo_surface_write_to_png(path)`; no Wayland objects or PAM involved.
 
@@ -230,6 +230,8 @@ struct pam_conv {
 * NixOS classic `/etc/nixos` with flakes enabled, no home-manager; `/etc/nixos/modules/sway.nix`
   adds sway alongside KDE/ly; `extraPackages` includes grim, imagemagick, swayidle, swaylock,
   i3status-rust.
+* Existing `~/.local/bin/power-menu` commands (reused by the lock screen's action selector):
+  `swaymsg exit` (logout), `systemctl suspend`, `systemctl reboot`, `systemctl poweroff`.
 * Zig 0.17.1 is the nixpkgs/system toolchain; `pkg-config` is not on the host PATH, so plain
   `zig build` relies on `build.zig`'s `/nix/store` discovery fallback.
 
@@ -258,9 +260,14 @@ struct pam_conv {
 * `wl_seat` capabilities create pointer+keyboard; pointer enter hides the cursor via
   `wl_pointer.set_cursor(serial, NULL, 0, 0)`.
 * `--preview` renders the same Cairo/Pango code at 1920x1080@1x, 800x600@1x and 1280x720@2x;
-  `background.fill`/`fit`/`center`, dim overlay, alternate palettes/fonts, custom text logo
-  and all preview states were rendered and visually inspected; pixel/layout assertions pass
-  (`tools/visual_check.sh`).
+  `background.fill`/`fit`/`center`, dim overlay, alternate palette/font/seconds-clock and all
+  preview states (unlock/typing/checking/failed/caps/suspend/shutdown/logout/reboot/minimal)
+  were rendered and visually inspected; 18 PNGs + pixel/layout assertions pass
+  (`tools/visual_check.sh`). The redesigned layout (block-ASCII clock, date, `< action >`
+  selector, fixed login, unlock-only password, footer hints/layout) was verified live in
+  nested sway: arrow-key action cycling hides the password row on non-unlock actions, and
+  the safe logout test (`swaymsg exit`) exited only the nested sway while the outer session
+  stayed alive.
 * `pam_start_confdir` argument order verified from the header: `(service, user, conv,
   confdir, pamh)`; `pam_permit.so` at
   `/nix/store/...-linux-pam-1.7.3/lib/security/pam_permit.so` works from a temp confdir.
@@ -268,8 +275,9 @@ struct pam_conv {
 ## Remaining live checks (real session / M5)
 
 * Real 1920x1080 sway session: `Super+Escape` / `zwaylocky-blur`, right password unlocks,
-  `swayidle` power-off chain ordering and `before-sleep`, resume/unlock. Requires the user
-  present (password) and enabling the NixOS module or `--pam-service swaylock`.
+  `swayidle` power-off chain ordering and `before-sleep`, resume/unlock (and optionally the
+  suspend/logout/reboot selector actions). Requires the user present (password) and enabling
+  the NixOS module or `--pam-service swaylock`.
 * Caps Lock live indicator with a physical keyboard (preview/unit-tested, synthetic
   `wtype -k Caps_Lock` did not toggle the lock state in the nested test).
 * Output hotplug/scale change during a real lock (code paths implemented; not exercised with

@@ -89,12 +89,13 @@ Status: done. `src/wayland.zig` (raw registry/compositor/shm/seat/keyboard/point
 
 Deliverables:
 
-* `src/config.zig`: ZON config skeleton + defaults for theme/font/logo/toggles/clock formats
+* `src/config.zig`: ZON config skeleton + defaults for theme/font/toggles/clock formats
   (full polish in M4); CLI `-C/--config`, `--preview*`.
-* `src/ui.zig`: pure state: UTF-8 password buffer (append/backspace/clear/word delete/max 256
-  bytes), attempts/error/caps/layout flags, clock formatting via libc `strftime` + tick
-  scheduling, cell-grid panel geometry (auto width from widest row, centering, padding,
-  `panel_width` override), preview-state simulation.
+* `src/ui.zig`: pure state: UTF-8 password buffer (append/backspace/clear/word delete/max 255
+  bytes), action selector state (unlock/suspend/shutdown/logout/reboot), attempts/error/caps
+  flags, clock formatting via libc `strftime` + tick scheduling, row model, preview-state
+  simulation. (Redesigned in the M4 visual pass to the mockup layout: block-ASCII clock, date,
+  `< action >` selector, fixed login, unlock-only password, status row, footer.)
 * `src/xkb.zig`: compositor keymap loading, modifiers/group updates, UTF-8 text, keysyms for
   Backspace/Return/KP_Enter/Escape, Caps Lock via `Lock` modifier, active layout name from
   `xkb_keymap_layout_get_name`.
@@ -111,16 +112,18 @@ Acceptance:
 
 * `zig build test --summary all` covers ui/config/keys/layout/clock/background math and
   preview states.
-* In nested sway: the panel renders centered with logo, clock, user@host and all footer
-  elements; typing shows bullets, cursor advances, Backspace/UTF-8/Esc/Ctrl+U/Ctrl+W behave;
-  Caps Lock warning appears/disappears; layout indicator follows the active layout; clock
-  updates on the minute boundary.
+* In nested sway: the panel renders centered with block-ASCII clock, date, action selector,
+  fixed login, unlock-only password row and all footer elements; typing shows bullets, cursor
+  advances, Backspace/UTF-8/Esc/Ctrl+U/Ctrl+W behave; Caps Lock warning appears/disappears;
+  layout indicator follows the active layout; clock updates on the minute boundary; arrow
+  keys cycle actions and hide the password row outside unlock.
 * **Visual check**: preview PNGs (`idle`, `typing`, `checking`, `failed`, `caps`, `minimal`,
-  1920×1080@1x) and a nested-sway screenshot are opened and inspected for logo alignment,
-  frame, spacing, contrast and centering; issues fixed before leaving M2. Screenshots are
-  printed/shown to the user for feedback.
+  1920×1080@1x) and a nested-sway screenshot are opened and inspected for block-ASCII clock
+  alignment, frame, spacing, contrast and centering; issues fixed before leaving M2.
+  Screenshots are printed/shown to the user for feedback. (Layout later redesigned to the
+  user mockup; see M4.)
 
-Status: done. `src/config.zig` (ZON defaults/validation), `src/ui.zig` (UTF-8 password editing, key handling, libc strftime clock/date + tick scheduling, rows, preview states), `src/xkb.zig`, `src/render.zig` (Cairo/Pango panel, Cairo-square block logo, double frame, clock/date, user@host, password bullets+cursor, status/caps/hints/layout, preview PNG), `src/background.zig`, `tools/visual_check.sh`. Visual inspection drove two fixes: Pango block glyph seams/tall cells were replaced with crisp Cairo block squares, and the 800x600 preview showed clipping so the logo block scales down to fit narrow outputs. Live nested typing (wtype) updated bullets/cursor/layout indicator and Esc cleared the field; previews at 1920x1080, 800x600 and 1280x720@2x inspected.
+Status: done, then redesigned to match the user's mockup (2026-12-23). `src/config.zig` (ZON defaults/validation), `src/ui.zig` (UTF-8 password editing, Left/Right action selector for unlock/suspend/shutdown/logout/reboot, key handling, libc strftime clock/date + tick scheduling, row model, preview states), `src/xkb.zig`, `src/render.zig` (Cairo/Pango panel, single-line frame, block-ASCII clock drawn as Cairo squares, date, `< action >` selector, fixed `login : user@host`, `password :` row only on unlock, status/error/attempts/Caps Lock/action status, footer hints + layout indicator, preview PNG), `src/background.zig`, `src/lock.zig` action execution (same commands as the existing power-menu: `systemctl suspend`/`poweroff`/`reboot`, `swaymsg exit`), `tools/visual_check.sh`. Visual review drove the layout redesign and spacing fixes (clock/date gap, status/footer spacer, password row reserved so the panel never resizes across actions), and kept the earlier Cairo-square block glyph approach for the clock. Live nested typing (wtype) updated bullets/cursor, Left/Right cycled actions, wrong password showed the error line, Esc cleared; previews at 1920x1080, 800x600 and 1280x720@2x inspected.
 
 ## M3 — Async PAM authentication and unlock
 
@@ -159,15 +162,16 @@ inspect the actual pixels, fix what looks wrong, and get user sign-off on the lo
 
 Deliverables:
 
-* Full `src/config.zig`: ZON config with all fields and defaults (palette, font, logo,
-  toggles, clock/date formats, background image/scaling/dim, pam_service, panel_width),
-  validation/diagnostics, CLI precedence; example config in README.
+* Full `src/config.zig`: ZON config with all fields and defaults (palette, font, toggles,
+  clock/date formats, background image/scaling/dim, pam_service/confdir, panel_width,
+  selector_width), validation/diagnostics, CLI precedence; example config in README.
 * `src/background.zig`: PNG via Cairo (`cairo_image_surface_create_from_png`), scaling modes
   fill/fit/stretch/center, dim overlay, error fallback to solid; unit-tested rectangle math.
 * Polish: key repeat using `wl_keyboard.repeat_info`; clock second-tick when `%S` is present;
   output hotplug/scale changes verified; panel clamped/padded on small outputs; final
-  Catppuccin Mocha palette/logo/font sizing; double-line frame; panel recenters when status
-  lines appear/disappear.
+  Catppuccin Mocha palette/font sizing; single-line frame; block-ASCII clock and date/status/
+  footer spacing; password and status rows reserved so the panel never resizes across actions;
+  action selector `< unlock >`/`< suspend >`/`< shutdown >`/`< logout >`/`< reboot >`.
 * `tools/visual_check.sh`: full preview matrix — 1920×1080@1x (`idle`, `typing`, `checking`,
   `failed`, `caps`, `minimal`, image-bg fill), 1280×720@2x, 800×600@1x, alternate palette/font,
   all toggles on/off — with automated pixel/layout assertions (dimensions, background/panel/
@@ -179,15 +183,15 @@ Deliverables:
 Acceptance:
 
 * All preview PNGs and captured nested-sway screenshots are **opened and visually inspected**
-  (typography, ASCII logo alignment, box frame, spacing, colors, clipping, centering in every
-  state and size); issues fixed and re-rendered; final images shown to the user for explicit
-  look sign-off.
+  (typography, block-ASCII clock alignment, box frame, spacing, colors, clipping, centering in
+  every state/action and size); issues fixed and re-rendered; final images shown to the user
+  for explicit look sign-off.
 * Automated checks pass; `zig build test --summary all` covers config, ui, background, keys,
   clock, wire, pam logic.
 * No visual regressions between `--preview` output and the live nested-sway surface (compare
   screenshots); image `fill`/`fit`/`stretch`/`center` + dim all inspected.
 
-Status: done. Full validated ZON config + CLI precedence; PNG wallpaper via Cairo with fill/fit/stretch/center + dim (the `image-fit` pixel check caught and fixed a `CAIRO_OPERATOR_SOURCE` letterbox bug); key repeat via wlroots `state=2` repeated events; `%S` second ticks; panel_width override; output scale rendering; all toggles. `tools/visual_check.sh` renders a 15-image matrix (1920x1080@1x states idle/typing/checking/failed/caps/minimal, 800x600, 1280x720@2x, alternate theme/font, custom text logo, wallpaper fill/fit/center/dim) and passes pixel/layout assertions; every image was opened and inspected. `doc/preview.png` (1920x1080 idle) committed for the README; final look sign-off is requested in the handoff (tweaks welcome).
+Status: done. Full validated ZON config + CLI precedence (theme, font, toggles, padding, panel_width 69, selector_width 50, clock/date formats, wallpaper/scaling/dim, PAM service/confdir); PNG wallpaper via Cairo with fill/fit/stretch/center + dim (the `image-fit` pixel check caught and fixed a `CAIRO_OPERATOR_SOURCE` letterbox bug); key repeat via wlroots `state=2` repeated events; `%S` second ticks; output scale rendering; all toggles. `tools/visual_check.sh` renders an 18-image matrix (1920x1080@1x states unlock/typing/checking/failed/caps/suspend/shutdown/logout/reboot/minimal, 800x600, 1280x720@2x, alternate theme/font/seconds-clock, wallpaper fill/fit/center/dim) and passes pixel/layout assertions; every image was opened and inspected. `doc/preview.png` (1920x1080 unlock) committed for the README; final look sign-off is requested in the handoff (tweaks welcome).
 
 ## M5 — Drop-in swaylock replacement, packaging and v0.1.0
 
@@ -224,4 +228,4 @@ Acceptance (with the user present, only after M1–M4 pass):
 * `nix build .` succeeds; README preview image matches the inspected screen; user look
   sign-off recorded before tagging.
 
-Status: code, packaging and docs done; real-session acceptance and git tag pending user confirmation. `contrib/zwaylocky-blur` mirrors the old wrapper with a `pgrep -x zwaylocky` guard, grim + magick blur, `-f` locked-ordering and solid fallback; full CLI implemented (daemonize, ready-fd, image/scaling/color, config, PAM service/confdir, debug, preview flags); `tools/nested_check.sh` automates the nested lock/ready-fd/second-instance/screenshot check; NixOS module builds/evaluates; README/AGENTS/CHANGELOG/plan/protocols updated; `nix build .` passes. Remaining for the user on the real session: enable the module (or use `--pam-service swaylock`), test `zwaylocky-blur` from Super+Escape, right-password unlock, the swayidle 3600 s power-off chain and before-sleep; then tag v0.1.0 (intentionally not tagged yet).
+Status: code, packaging and docs done; real-session acceptance and git tag pending user confirmation. `contrib/zwaylocky-blur` mirrors the old wrapper with a `pgrep -x zwaylocky` guard, grim + magick blur, `-f` locked-ordering and solid fallback; full CLI implemented (daemonize, ready-fd, image/scaling/color, config, PAM service/confdir, debug, preview flags); action selector executes the power-menu commands (`systemctl suspend`/`poweroff`/`reboot`, `swaymsg exit`); `tools/nested_check.sh` automates the nested lock/ready-fd/second-instance/screenshot check; nested live tests verified action cycling with wtype and a safe logout execution that exited only the nested sway while the outer session stayed alive; 29 unit tests; NixOS module builds/evaluates; README/AGENTS/CHANGELOG/plan/protocols updated; `nix build .` passes. Remaining for the user on the real session: enable the module (or use `--pam-service swaylock`), review the redesigned look, test `zwaylocky-blur` from Super+Escape, right-password unlock, the swayidle 3600 s power-off chain and before-sleep (and optionally suspend/logout/reboot selector actions); then tag v0.1.0 (intentionally not tagged yet).

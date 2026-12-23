@@ -331,9 +331,10 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
 
 ## Additional verified notes from zwaylocky
 
-* **Keywords as field names**: `align` and `error` are both Zig keywords; file-scope structs
-  cannot use them as unqualified field names. zwaylocky uses `text_align` (Row) and
-  `error_color` (ZON theme config) instead.
+* **Keywords as field names / enum tags**: `align`, `error` and `suspend` are Zig keywords;
+  file-scope structs/enums cannot use them unqualified. zwaylocky uses `error_color` (ZON
+  theme config) and quotes the action/preview tag as `.@"suspend"` (string names stay
+  `"suspend"`).
 * **Methods**: `pub fn foo(self: *T)` must be declared *inside* `struct` to be callable as
   `x.foo()`; a file-scope function taking `self: *T` is not a method and yields "method
   invocation only supports up to one level of implicit pointer dereferencing".
@@ -357,9 +358,15 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
 * **Image backgrounds need `CAIRO_OPERATOR_OVER`**: painting a `fill`/`fit`/`center` image
   with `CAIRO_OPERATOR_SOURCE` erases the letterbox area to transparent; paint the solid
   background first, then `OVER` the image, then a `fillRectRgba` dim overlay.
-* **Block-art logo**: rendering `█` through Pango gives seams between cells and tall glyphs;
-  zwaylocky detects logo rows made only of `' '` and `U+2588` and paints filled Cairo squares
-  on a square grid (scaled down to fit narrow outputs). Other logo lines render via Pango.
+* **Block-ASCII clock**: rendering `█` through Pango gives seams between cells and tall glyphs;
+  zwaylocky maps `0`–`9`, `:` and space to 5-row block glyphs and paints filled Cairo squares
+  on a square grid (block size 1.5×cell width, scaled down to fit the panel), falling back to
+  large Pango text when the time format contains unsupported characters. Other text renders
+  via Pango directly on the Wayland surface.
+* **`std.process.Child.kill(io)` returns `void`** in 0.17 (no error union); `std.process.spawn`
+  takes `argv` slices and inherits the environment; resolve PATH executables before spawning
+  to avoid the missing-executable zombie caveat, and reap detached children on a short-lived
+  thread.
 * **xkbcommon**: `XKB_STATE_MODS_LOCKED = 1 << 2`, `XKB_STATE_MODS_EFFECTIVE = 1 << 3`;
   `xkb_state_mod_name_is_active(state, "Lock", locked)`, `xkb_state_key_get_one_sym`,
   `xkb_keymap_num_layouts`, `xkb_keymap_layout_get_name(keymap, group)`. The active layout

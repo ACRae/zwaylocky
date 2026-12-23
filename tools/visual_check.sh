@@ -21,18 +21,17 @@ render() {
     "$bin" --preview "$out/$name.png" --preview-state "$state" --preview-size "$size" --preview-scale "$scale" "$@" >/dev/null
 }
 
-# Core state matrix at 1920x1080@1x.
-render idle idle 1920x1080 1
-render typing typing 1920x1080 1
-render checking checking 1920x1080 1
-render failed failed 1920x1080 1
-render caps caps 1920x1080 1
-render minimal minimal 1920x1080 1
+# Core state matrix at 1920x1080@1x: unlock (idle/typing/auth states), every
+# action selection, and the minimal toggles-off view.
+for state in unlock typing checking failed caps suspend shutdown logout reboot minimal; do
+    render "$state" "$state" 1920x1080 1
+done
 # Other sizes/scales: small screen and 2x HiDPI.
-render small idle 800x600 1
+render small unlock 800x600 1
 render scale2 typing 1280x720 2
 
-# Alternate theme/config: no logo/clock, wider padding, panel_width override.
+# Alternate theme/config: black/green palette, DejaVu font, wider panel,
+# seconds in the clock, different date format.
 cat > "$out/alt.zon" <<'ZON'
 .{
     .font = "DejaVu Sans Mono 15",
@@ -40,42 +39,33 @@ cat > "$out/alt.zon" <<'ZON'
         .background = "#000000",
         .panel = "#101010",
         .border = "#a6e3a1",
-        .logo = "#a6e3a1",
         .text = "#f2f2f2",
         .muted = "#8a8a8a",
-        .field = "#222222",
         .error_color = "#ff5555",
         .warning = "#ffcc66",
         .accent = "#a6e3a1",
     },
-    .ui = .{ .show_logo = false, .show_clock = false, .show_date = false, .padding_x = 3, .panel_width = 44 },
+    .ui = .{ .padding_x = 3, .panel_width = 60, .selector_width = 44 },
     .time_format = "%H:%M:%S",
+    .date_format = "%Y/%m/%d",
 }
 ZON
 render alt-theme failed 1920x1080 1 -C "$out/alt.zon"
 
-# Custom non-block text logo + toggles off.
-cat > "$out/textlogo.zon" <<'ZON'
-.{
-    .logo = .{ "/\\", "\\/" },
-    .ui = .{ .show_clock = false, .show_date = false, .show_hints = false },
-}
-ZON
-render text-logo idle 1280x720 1 -C "$out/textlogo.zon"
-
 if command -v magick >/dev/null 2>&1; then
-    # Wallpaper cases: fill (cover), fit (contain, letterboxed on base color), dim overlay.
+    # Wallpaper cases: fill (cover), fit (contain, letterboxed on base color),
+    # center (native size), and dim overlay.
     # 4:3 source so `fill` crops and `fit` letterboxes visibly.
     magick -size 1600x1200 gradient:'#89b4fa'-'#cba6f7' "$out/wallpaper-src.png"
-    render image-fill idle 1920x1080 1 -i "$out/wallpaper-src.png" -s fill
-    render image-fit idle 1920x1080 1 -i "$out/wallpaper-src.png" -s fit
-    render image-center idle 1920x1080 1 -i "$out/wallpaper-src.png" -s center
+    render image-fill unlock 1920x1080 1 -i "$out/wallpaper-src.png" -s fill
+    render image-fit unlock 1920x1080 1 -i "$out/wallpaper-src.png" -s fit
+    render image-center unlock 1920x1080 1 -i "$out/wallpaper-src.png" -s center
     cat > "$out/dim.zon" <<'ZON'
 .{
     .background = .{ .dim = 0.55 },
 }
 ZON
-    render image-dim idle 1920x1080 1 -i "$out/wallpaper-src.png" -s fill -C "$out/dim.zon"
+    render image-dim unlock 1920x1080 1 -i "$out/wallpaper-src.png" -s fill -C "$out/dim.zon"
 
     fail=0
     check_dim() {
@@ -103,7 +93,7 @@ ZON
         fi
     }
     check_centered() {
-        local name=$1
+        local name=$1 want_w=${2:-} want_h=${3:-}
         local trim geom
         trim=$(magick "$out/$name.png" -trim -format '%wx%h%O' info:)
         geom=$(magick identify -format '%wx%h' "$out/$name.png")
@@ -111,51 +101,79 @@ ZON
         local tw=${trim%%x*} rest=${trim#*x}
         local th=${rest%%+*} off=${rest#*+}
         local ox=${off%%+*} oy=${off#*+}
+        if [ -n "$want_w" ] && { [ "$tw" != "$want_w" ] || [ "$th" != "$want_h" ]; }; then
+            echo "FAIL $name panel size: got ${tw}x${th} want ${want_w}x${want_h}"; fail=1
+        fi
         local ex=$(( (w - tw) / 2 )) ey=$(( (h - th) / 2 ))
         if [ "${ox#+}" -lt $((ex - 2)) ] || [ "${ox#+}" -gt $((ex + 2)) ] || [ "${oy#+}" -lt $((ey - 2)) ] || [ "${oy#+}" -gt $((ey + 2)) ]; then
             echo "FAIL $name not centered: panel $trim in ${w}x${h} (expected offset $ex,$ey)"; fail=1
         fi
     }
 
-    check_dim idle 1920x1080
+    check_dim unlock 1920x1080
     check_dim small 800x600
     check_dim scale2 2560x1440
     check_dim image-fill 1920x1080
 
-    # Solid background, panel center, and centered panel bounding box.
-    for name in idle typing checking failed caps minimal; do
+    # Solid background, panel center and centered panel bbox. Action views have
+    # the same panel size as unlock (password row is reserved but hidden).
+    for name in unlock typing checking failed caps suspend shutdown logout reboot minimal; do
         check_pixel "$name" 0 0 'srgb(30,30,46)'
         check_centered "$name"
     done
-    if [ "$(magick "$out/idle.png" -format '%[pixel:p{960,540}]' info:)" = 'srgb(30,30,46)' ]; then
-        echo "FAIL idle: center pixel is background (panel missing)"; fail=1
+    check_centered unlock 828 438
+    check_centered suspend 828 438
+    check_centered shutdown 828 438
+    check_centered logout 828 438
+    check_centered reboot 828 438
+    if [ "$(magick "$out/unlock.png" -format '%[pixel:p{960,540}]' info:)" = 'srgb(30,30,46)' ]; then
+        echo "FAIL unlock: center pixel is background (panel missing)"; fail=1
     fi
 
-    # State/color assertions.
+    # State/action color assertions.
+    check_color_present unlock 89B4FA
+    check_color_present unlock 181825
+    check_color_present unlock CDD6F4
+    check_color_present unlock 7F849C
     check_color_present failed F38BA8
-    check_color_absent idle F38BA8
+    check_color_absent unlock F38BA8
     check_color_present caps F9E2AF
-    check_color_absent idle F9E2AF
-    check_color_present idle CBA6F7
-    check_color_present idle 89B4FA
-    check_color_present idle 313244
+    check_color_absent unlock F9E2AF
+    check_color_absent suspend F38BA8
+    check_color_absent reboot F9E2AF
+    check_color_present minimal 89B4FA
+    check_color_absent minimal F38BA8
+    check_color_absent minimal F9E2AF
 
-    # Minimal has no logo/clock/footer.
-    check_color_absent minimal CBA6F7
-    check_color_present minimal 313244
+    # Action selection changes the rendered action label (images differ).
+    for action in suspend shutdown logout reboot; do
+        if [ "$(magick compare -metric AE "$out/unlock.png" "$out/$action.png" null: 2>&1 || true)" = "0" ]; then
+            echo "FAIL $action: image identical to unlock"; fail=1
+        fi
+    done
+    # A typed password adds bullets (images differ).
+    if [ "$(magick compare -metric AE "$out/unlock.png" "$out/typing.png" null: 2>&1 || true)" = "0" ]; then
+        echo "FAIL typing: image identical to unlock"; fail=1
+    fi
 
-    # Custom config: black background and green border from alt.zon.
+    # Alternate theme/config.
     check_pixel alt-theme 0 0 'srgb(0,0,0)'
+    check_centered alt-theme
     check_color_present alt-theme A6E3A1
     check_color_present alt-theme FF5555
 
-    # Wallpaper: corner is gradient/imagery, not the solid base color.
+    # Wallpaper: corner is gradient/imagery, not the solid base color; fit
+    # letterboxes on the solid base color.
     if [ "$(magick "$out/image-fill.png" -format '%[pixel:p{0,0}]' info:)" = 'srgb(30,30,46)' ]; then
         echo "FAIL image-fill: corner still solid background"; fail=1
     fi
     check_pixel image-fit 0 0 'srgb(30,30,46)'
+    check_centered image-fill
+    check_centered image-fit
+    check_centered image-center
+    check_centered image-dim
 
-    # Scale-2 preview: corner background and centered panel; crisp dimensions.
+    # Scale-2 preview: corner background and centered panel.
     check_pixel scale2 0 0 'srgb(30,30,46)'
     check_centered scale2
 
@@ -169,4 +187,4 @@ else
 fi
 
 echo "visual_check: rendered $(find "$out" -maxdepth 1 -name '*.png' | wc -l) PNGs in $out"
-echo "visual_check: now open/inspect the PNGs (fonts, logo alignment, frame, spacing, colors, clipping)"
+echo "visual_check: now open/inspect the PNGs (clock/logotype, spacing, centering, actions, footer, colors)"

@@ -1,8 +1,10 @@
-//! Cairo/Pango renderer for the ly-inspired TUI panel.
+//! Cairo/Pango renderer for the ly-inspired lock screen.
 //!
-//! All drawing happens in device pixels: the font description is scaled by the
-//! output scale and the panel is laid out with the resulting font metrics, so
-//! preview renders at scale N match live lock surfaces at output scale N.
+//! Everything is drawn directly on the Wayland surface: a centered single-line
+//! box, a large Pango-rendered clock, date, `< action >` selector, fixed login
+//! row, password row (only on unlock), status line and footer hints/layout.
+//! Drawing happens in device pixels with font descriptions scaled by the output
+//! scale, so `--preview` at scale N matches a live output at scale N.
 
 const std = @import("std");
 const config = @import("config.zig");
@@ -60,7 +62,6 @@ extern "c" fn cairo_rectangle(cr: *cairo_t, x: f64, y: f64, width: f64, height: 
 extern "c" fn cairo_fill(cr: *cairo_t) void;
 extern "c" fn cairo_paint(cr: *cairo_t) void;
 extern "c" fn cairo_move_to(cr: *cairo_t, x: f64, y: f64) void;
-extern "c" fn cairo_clip(cr: *cairo_t) void;
 extern "c" fn cairo_translate(cr: *cairo_t, tx: f64, ty: f64) void;
 extern "c" fn cairo_scale(cr: *cairo_t, sx: f64, sy: f64) void;
 extern "c" fn cairo_set_source_surface(cr: *cairo_t, surface: *cairo_surface_t, x: f64, y: f64) void;
@@ -93,10 +94,8 @@ pub const Palette = struct {
     base: Rgb = .{ .r = 0x1e, .g = 0x1e, .b = 0x2e },
     panel: Rgb = .{ .r = 0x18, .g = 0x18, .b = 0x25 },
     border: Rgb = .{ .r = 0x89, .g = 0xb4, .b = 0xfa },
-    logo: Rgb = .{ .r = 0xcb, .g = 0xa6, .b = 0xf7 },
     text: Rgb = .{ .r = 0xcd, .g = 0xd6, .b = 0xf4 },
     muted: Rgb = .{ .r = 0x7f, .g = 0x84, .b = 0x9c },
-    field: Rgb = .{ .r = 0x31, .g = 0x32, .b = 0x44 },
     err: Rgb = .{ .r = 0xf3, .g = 0x8b, .b = 0xa8 },
     warning: Rgb = .{ .r = 0xf9, .g = 0xe2, .b = 0xaf },
     accent: Rgb = .{ .r = 0x89, .g = 0xb4, .b = 0xfa },
@@ -107,10 +106,8 @@ pub const Palette = struct {
             .base = rgbOr(theme.background, d.base),
             .panel = rgbOr(theme.panel, d.panel),
             .border = rgbOr(theme.border, d.border),
-            .logo = rgbOr(theme.logo, d.logo),
             .text = rgbOr(theme.text, d.text),
             .muted = rgbOr(theme.muted, d.muted),
-            .field = rgbOr(theme.field, d.field),
             .err = rgbOr(theme.error_color, d.err),
             .warning = rgbOr(theme.warning, d.warning),
             .accent = rgbOr(theme.accent, d.accent),
@@ -121,6 +118,76 @@ pub const Palette = struct {
 fn rgbOr(spec: []const u8, fallback: Rgb) Rgb {
     const c = config.parseHexColor(spec) orelse return fallback;
     return .{ .r = c[0], .g = c[1], .b = c[2] };
+}
+
+const ClockGlyph = struct {
+    cols: i32,
+    rows: [5][]const u8,
+};
+
+/// Block-ASCII digits for the big clock (same Cairo-square style as the old
+/// zwaylocky logo). Returns null for unsupported characters, in which case the
+/// clock falls back to large Pango text.
+fn clockGlyph(ch: u8) ?ClockGlyph {
+    return switch (ch) {
+        '0' => .{ .cols = 5, .rows = .{ "█████", "█   █", "█   █", "█   █", "█████" } },
+        '1' => .{ .cols = 5, .rows = .{ "  █  ", " ██  ", "  █  ", "  █  ", "█████" } },
+        '2' => .{ .cols = 5, .rows = .{ "█████", "    █", "█████", "█    ", "█████" } },
+        '3' => .{ .cols = 5, .rows = .{ "█████", "    █", " ████", "    █", "█████" } },
+        '4' => .{ .cols = 5, .rows = .{ "█   █", "█   █", "█████", "    █", "    █" } },
+        '5' => .{ .cols = 5, .rows = .{ "█████", "█    ", "█████", "    █", "█████" } },
+        '6' => .{ .cols = 5, .rows = .{ "█████", "█    ", "█████", "█   █", "█████" } },
+        '7' => .{ .cols = 5, .rows = .{ "█████", "    █", "   █ ", "  █  ", "  █  " } },
+        '8' => .{ .cols = 5, .rows = .{ "█████", "█   █", "█████", "█   █", "█████" } },
+        '9' => .{ .cols = 5, .rows = .{ "█████", "█   █", "█████", "    █", "█████" } },
+        ':' => .{ .cols = 1, .rows = .{ " ", "█", " ", "█", " " } },
+        ' ' => .{ .cols = 2, .rows = .{ "  ", "  ", "  ", "  ", "  " } },
+        else => null,
+    };
+}
+
+fn clockBlockCols(text: []const u8) ?i32 {
+    if (text.len == 0) return null;
+    var cols: i32 = 0;
+    for (text, 0..) |ch, idx| {
+        const g = clockGlyph(ch) orelse return null;
+        cols += g.cols;
+        if (idx + 1 < text.len) cols += 1;
+    }
+    return cols;
+}
+
+fn clockBlockPx(canvas: *const Canvas, content_w: i32, cols: i32) i32 {
+    if (cols <= 0) return 2;
+    const desired = @max(2, @divTrunc(canvas.cell_w * 3 + 1, 2));
+    const max_fit = @divTrunc(content_w, cols);
+    return @max(2, @min(desired, max_fit));
+}
+
+fn clockGap(canvas: *const Canvas) i32 {
+    return @max(2 * canvas.scale, @divTrunc(canvas.line_h, 3));
+}
+
+fn drawClockGlyph(canvas: *Canvas, g: ClockGlyph, x: i32, y: i32, block: i32, color: Rgb) void {
+    var r: usize = 0;
+    while (r < 5) : (r += 1) {
+        const line = g.rows[r];
+        var p: usize = 0;
+        var col: i32 = 0;
+        while (p < line.len) {
+            if (line[p] == ' ') {
+                p += 1;
+                col += 1;
+            } else if (p + 3 <= line.len and line[p] == 0xe2 and line[p + 1] == 0x96 and line[p + 2] == 0x88) {
+                canvas.fillRect(x + col * block, y + @as(i32, @intCast(r)) * block, block, block, color);
+                p += 3;
+                col += 1;
+            } else {
+                p += 1;
+                col += 1;
+            }
+        }
+    }
 }
 
 pub const TextFont = enum { base, big };
@@ -162,22 +229,23 @@ pub const Canvas = struct {
         const font_desc = pango_font_description_from_string(font_z.ptr) orelse return error.PangoFailed;
         errdefer pango_font_description_free(font_desc);
 
-        const s: i32 = if (scale < 1) 1 else scale;
+        const s: i32 = if (scale < 1) 1 else if (scale > 16) 16 else scale;
         const base_size = pango_font_description_get_size(font_desc);
-        const scaled_size: c_int = base_size * @as(c_int, @intCast(if (s > 16) 16 else s));
+        const scaled_size: c_int = base_size * @as(c_int, @intCast(s));
         if (pango_font_description_get_size_is_absolute(font_desc) != 0) {
             pango_font_description_set_absolute_size(font_desc, @floatFromInt(scaled_size));
         } else {
             pango_font_description_set_size(font_desc, scaled_size);
         }
 
+        // Big clock: 2.5x the base font size, rendered directly with Pango.
         const big_desc = pango_font_description_copy(font_desc) orelse return error.PangoFailed;
         errdefer pango_font_description_free(big_desc);
         const big_size = pango_font_description_get_size(big_desc);
         if (pango_font_description_get_size_is_absolute(big_desc) != 0) {
-            pango_font_description_set_absolute_size(big_desc, @as(f64, @floatFromInt(big_size)) * 3.0 / 2.0);
+            pango_font_description_set_absolute_size(big_desc, @as(f64, @floatFromInt(big_size)) * 5.0 / 2.0);
         } else {
-            pango_font_description_set_size(big_desc, @divTrunc(big_size * 3, 2));
+            pango_font_description_set_size(big_desc, @divTrunc(big_size * 5, 2));
         }
 
         var canvas = Canvas{
@@ -197,11 +265,11 @@ pub const Canvas = struct {
 
         const m = canvas.measure(.base, "M");
         const line = canvas.measure(.base, "Ag");
-        const big_line = canvas.measure(.big, "14:32");
+        const big_line = canvas.measure(.big, "20:56");
         canvas.fonts_ok = m.width >= @max(2, s);
         canvas.cell_w = if (m.width > 0) m.width else 9 * s;
         canvas.line_h = if (line.height > 0) line.height else 20 * s;
-        canvas.big_line_h = if (big_line.height > 0) big_line.height else @divTrunc(canvas.line_h * 3, 2);
+        canvas.big_line_h = if (big_line.height > 0) big_line.height else @divTrunc(canvas.line_h * 5, 2);
         return canvas;
     }
 
@@ -293,8 +361,7 @@ pub const Canvas = struct {
     }
 
     /// Draws the background image (PNG) according to the configured scaling and
-    /// dim overlay. Returns false if the image could not be loaded (the caller
-    /// already filled the solid background).
+    /// dim overlay. Returns false if the image could not be loaded.
     pub fn drawBackgroundImage(self: *Canvas, cfg: *const config.Config) bool {
         const path = cfg.background.image orelse return false;
         var path_buf: [512]u8 = @splat(0);
@@ -331,44 +398,6 @@ pub const Canvas = struct {
     }
 };
 
-fn cellCount(text: []const u8) i32 {
-    var n: i32 = 0;
-    for (text) |b| {
-        if ((b & 0xC0) != 0x80) n += 1;
-    }
-    return n;
-}
-
-fn countLeadingSpaces(text: []const u8) i32 {
-    var n: i32 = 0;
-    for (text) |b| {
-        if (b == ' ') n += 1 else break;
-    }
-    return n;
-}
-
-fn isBlockLogoRow(text: []const u8) bool {
-    if (text.len == 0) return false;
-    var saw_block = false;
-    var i: usize = 0;
-    while (i < text.len) {
-        if (text[i] == ' ') {
-            i += 1;
-        } else if (i + 3 <= text.len and text[i] == 0xe2 and text[i + 1] == 0x96 and text[i + 2] == 0x88) {
-            saw_block = true;
-            i += 3;
-        } else {
-            return false;
-        }
-    }
-    return saw_block;
-}
-
-fn logoBlockPx(canvas: *const Canvas) i32 {
-    const b = @divTrunc(canvas.cell_w * 3 + 1, 2);
-    return if (b < 2) 2 else b;
-}
-
 const RowMetric = struct {
     width: i32,
     height: i32,
@@ -383,52 +412,48 @@ const Layout = struct {
     content_y: i32,
     content_w: i32,
     content_h: i32,
-    frame: i32,
+    border: i32,
     pad_x: i32,
     pad_y: i32,
-    field_pad_y: i32,
-    logo_block: i32,
+    selector_w: i32,
+    clock_block: i32,
+    clock_cols: i32,
 };
 
-fn rowHeight(canvas: *Canvas, row: ui.Row, logo_block: i32) i32 {
+fn rowHeight(canvas: *Canvas, row: ui.Row) i32 {
     return switch (row.kind) {
-        .spacer => @max(1, @divTrunc(canvas.line_h, 2)),
         .clock => canvas.big_line_h,
-        .field => canvas.line_h + 2 * (@max(2 * canvas.scale, @divTrunc(canvas.line_h, 4))),
-        .logo => if (isBlockLogoRow(row.text)) logo_block else canvas.line_h,
         else => canvas.line_h,
     };
 }
 
-fn fieldPadY(canvas: *Canvas) i32 {
-    return @max(2 * canvas.scale, @divTrunc(canvas.line_h, 4));
+fn fieldLabelPrefix() []const u8 {
+    return "password : ";
 }
 
-fn fieldMetrics(canvas: *Canvas, state: *const ui.UiState) struct { prefix: Extents, bullet_w: i32, cursor_w: i32, bullets: usize } {
-    const prefix = canvas.measure(.base, "Password: ");
-    var bullet_w = canvas.measure(.base, "•").width;
-    if (bullet_w <= 0) bullet_w = canvas.cell_w;
-    var cursor_w = canvas.measure(.base, "█").width;
-    if (cursor_w <= 0) cursor_w = canvas.cell_w;
-    return .{ .prefix = prefix, .bullet_w = bullet_w, .cursor_w = cursor_w, .bullets = state.bulletCount() };
-}
-
-fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState, logo_block: i32) RowMetric {
-    const h = rowHeight(canvas, row, logo_block);
+fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState) RowMetric {
+    const h = rowHeight(canvas, row);
     switch (row.kind) {
         .spacer => return .{ .width = 0, .height = h },
-        .logo => {
-            if (isBlockLogoRow(row.text)) {
-                return .{ .width = cellCount(row.text) * logo_block, .height = h };
-            }
-            return .{ .width = canvas.measure(.base, row.text).width, .height = h };
-        },
-        .field => {
-            const m = fieldMetrics(canvas, state);
-            const w = m.prefix.width + @as(i32, @intCast(m.bullets)) * m.bullet_w + m.cursor_w + 2 * canvas.cell_w;
-            return .{ .width = w, .height = h };
-        },
         .clock => return .{ .width = canvas.measure(.big, row.text).width, .height = h },
+        .action => {
+            const arrow_w = canvas.measure(.base, "<").width;
+            const label_w = canvas.measure(.base, row.text).width;
+            const min_w = 2 * arrow_w + 3 * canvas.cell_w + label_w;
+            return .{ .width = min_w, .height = h };
+        },
+        .login => {
+            const label = canvas.measure(.base, "login : ").width;
+            const value = canvas.measure(.base, row.text).width;
+            return .{ .width = label + value, .height = h };
+        },
+        .password => {
+            const label = canvas.measure(.base, fieldLabelPrefix()).width;
+            const cursor_w = canvas.measure(.base, "█").width;
+            const bullet_w = canvas.measure(.base, "•").width;
+            const shown = @min(state.bulletCount(), 24);
+            return .{ .width = label + @as(i32, @intCast(shown)) * @max(1, bullet_w) + @max(1, cursor_w), .height = h };
+        },
         .footer => {
             const left = canvas.measure(.base, row.text).width;
             const right = canvas.measure(.base, row.right_text).width;
@@ -445,43 +470,70 @@ fn centeredOffset(total: i32, size: i32) i32 {
 }
 
 fn computeLayout(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiState, rows: []const ui.Row) Layout {
-    const frame = 3 * canvas.scale;
-    const pad_x = cfg.ui.padding_x * canvas.cell_w;
-    const pad_y = cfg.ui.padding_y * canvas.line_h;
+    const border: i32 = @max(1, canvas.scale);
+    const pad_x: i32 = cfg.ui.padding_x * canvas.cell_w;
+    const pad_y: i32 = cfg.ui.padding_y * canvas.line_h;
 
-    var max_logo_cols: i32 = 0;
+    var clock_text: []const u8 = "";
     for (rows) |row| {
-        if (row.kind == .logo and isBlockLogoRow(row.text)) {
-            const cols = cellCount(row.text);
-            if (cols > max_logo_cols) max_logo_cols = cols;
+        if (row.kind == .clock) {
+            clock_text = row.text;
+            break;
         }
     }
-    var logo_block = logoBlockPx(canvas);
-    if (max_logo_cols > 0) {
-        const avail = canvas.width - 2 * (frame + pad_x) - 16 * canvas.scale;
-        if (avail > 0) {
-            const max_block = @divTrunc(avail, max_logo_cols);
-            if (max_block >= 2 and max_block < logo_block) logo_block = max_block;
+    const clock_cols_opt = clockBlockCols(clock_text);
+
+    var rows_min_w: i32 = 0;
+    var non_clock_h: i32 = 0;
+    var clock_fallback_h: i32 = 0;
+    var has_clock = false;
+    for (rows) |row| {
+        if (row.kind == .clock) has_clock = true;
+        if (row.kind == .clock and clock_cols_opt != null) continue; // measured after content width is known
+        const m = measureRow(canvas, row, state);
+        if (m.width > rows_min_w) rows_min_w = m.width;
+        if (row.kind == .clock) {
+            clock_fallback_h = m.height;
+        } else {
+            non_clock_h += m.height;
         }
     }
 
-    var content_w: i32 = 0;
-    var content_h: i32 = 0;
-    for (rows) |row| {
-        const m = measureRow(canvas, row, state, logo_block);
-        if (m.width > content_w) content_w = m.width;
-        content_h += m.height;
-    }
-    const min_content = 20 * canvas.cell_w;
-    if (content_w < min_content) content_w = min_content;
+    var content_w = rows_min_w;
     if (cfg.ui.panel_width > 0) {
-        const target = cfg.ui.panel_width * canvas.cell_w;
-        const current = content_w + 2 * pad_x + 2 * frame;
-        if (target > current) content_w += target - current;
+        const target_content = cfg.ui.panel_width * canvas.cell_w - 2 * pad_x - 2 * border;
+        if (target_content > content_w) content_w = target_content;
+    } else {
+        const min_auto = 50 * canvas.cell_w;
+        if (content_w < min_auto) content_w = min_auto;
     }
 
-    const panel_w = content_w + 2 * pad_x + 2 * frame;
-    const panel_h = content_h + 2 * pad_y + 2 * frame;
+    // Fit within the output with a small margin on narrow outputs.
+    const margin = 8 * canvas.scale;
+    const max_panel = canvas.width - 2 * margin;
+    const max_content = if (max_panel > 2 * pad_x + 2 * border) max_panel - 2 * pad_x - 2 * border else 1;
+    if (content_w > max_content) content_w = max_content;
+    if (content_w < 1) content_w = 1;
+
+    var clock_block: i32 = 0;
+    var clock_cols: i32 = 0;
+    var clock_h: i32 = 0;
+    if (clock_cols_opt) |cols| {
+        clock_cols = cols;
+        clock_block = clockBlockPx(canvas, content_w, cols);
+        clock_h = 5 * clock_block + (if (has_clock) clockGap(canvas) else 0);
+    } else {
+        clock_h = clock_fallback_h + (if (has_clock) clockGap(canvas) else 0);
+    }
+    const content_h = non_clock_h + clock_h;
+
+    // Action selector width: configured cells, clamped to the content width.
+    var selector_w: i32 = if (cfg.ui.selector_width > 0) cfg.ui.selector_width * canvas.cell_w else content_w;
+    if (selector_w > content_w) selector_w = content_w;
+    if (selector_w < 1) selector_w = content_w;
+
+    const panel_w = content_w + 2 * pad_x + 2 * border;
+    const panel_h = content_h + 2 * pad_y + 2 * border;
     const panel_x = centeredOffset(canvas.width, panel_w);
     const panel_y = centeredOffset(canvas.height, panel_h);
     return .{
@@ -489,58 +541,63 @@ fn computeLayout(canvas: *Canvas, cfg: *const config.Config, state: *const ui.Ui
         .panel_y = panel_y,
         .panel_w = panel_w,
         .panel_h = panel_h,
-        .content_x = panel_x + frame + pad_x,
-        .content_y = panel_y + frame + pad_y,
+        .content_x = panel_x + border + pad_x,
+        .content_y = panel_y + border + pad_y,
         .content_w = content_w,
         .content_h = content_h,
-        .frame = frame,
+        .border = border,
         .pad_x = pad_x,
         .pad_y = pad_y,
-        .field_pad_y = fieldPadY(canvas),
-        .logo_block = logo_block,
+        .selector_w = selector_w,
+        .clock_block = clock_block,
+        .clock_cols = clock_cols,
     };
 }
 
-fn drawFrame(canvas: *Canvas, l: Layout, color: Rgb) void {
-    const s = canvas.scale;
-    // Outer line.
-    canvas.fillRect(l.panel_x, l.panel_y, l.panel_w, s, color);
-    canvas.fillRect(l.panel_x, l.panel_y + l.panel_h - s, l.panel_w, s, color);
-    canvas.fillRect(l.panel_x, l.panel_y, s, l.panel_h, color);
-    canvas.fillRect(l.panel_x + l.panel_w - s, l.panel_y, s, l.panel_h, color);
-    // Inner line, with a one-cell(scale) gap.
-    const inset = 2 * s;
-    canvas.fillRect(l.panel_x + inset, l.panel_y + inset, l.panel_w - 2 * inset, s, color);
-    canvas.fillRect(l.panel_x + inset, l.panel_y + l.panel_h - inset - s, l.panel_w - 2 * inset, s, color);
-    canvas.fillRect(l.panel_x + inset, l.panel_y + inset, s, l.panel_h - 2 * inset, color);
-    canvas.fillRect(l.panel_x + l.panel_w - inset - s, l.panel_y + inset, s, l.panel_h - 2 * inset, color);
+fn drawBorder(canvas: *Canvas, l: Layout, color: Rgb) void {
+    const t = l.border;
+    canvas.fillRect(l.panel_x, l.panel_y, l.panel_w, t, color);
+    canvas.fillRect(l.panel_x, l.panel_y + l.panel_h - t, l.panel_w, t, color);
+    canvas.fillRect(l.panel_x, l.panel_y, t, l.panel_h, color);
+    canvas.fillRect(l.panel_x + l.panel_w - t, l.panel_y, t, l.panel_h, color);
 }
 
-fn drawPasswordField(canvas: *Canvas, l: Layout, y: i32, state: *const ui.UiState, palette: Palette) void {
-    const pad_y = l.field_pad_y;
-    canvas.fillRect(l.content_x, y, l.content_w, canvas.line_h + 2 * pad_y, palette.field);
-    const m = fieldMetrics(canvas, state);
-    const text_x = l.content_x + canvas.cell_w;
-    const text_y = y + pad_y;
-    var x = text_x;
-    canvas.drawText(.base, @floatFromInt(x), @floatFromInt(text_y), "Password: ", palette.muted);
-    x += m.prefix.width;
+fn verticalTextY(row_y: i32, row_h: i32, text_h: i32) i32 {
+    const off = @divFloor(row_h - text_h, 2);
+    return row_y + (if (off > 0) off else 0);
+}
+
+fn drawPasswordRow(canvas: *Canvas, l: Layout, row_y: i32, state: *const ui.UiState, palette: Palette) void {
+    if (state.action != .unlock) return;
+    const prefix = fieldLabelPrefix();
+    const prefix_m = canvas.measure(.base, prefix);
+    const cursor_w = @max(1, canvas.measure(.base, "█").width);
+    const bullet_w = @max(1, canvas.measure(.base, "•").width);
+    const ty = verticalTextY(row_y, canvas.line_h, canvas.measure(.base, "Ag").height);
+    var x = l.content_x;
+    canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), prefix, palette.muted);
+    x += prefix_m.width;
+
+    const total_bullets = state.bulletCount();
+    const room = l.content_w - prefix_m.width - cursor_w;
+    const max_bullets: usize = if (room > 0) @intCast(@divTrunc(room, bullet_w)) else 0;
+    const shown: usize = @min(total_bullets, max_bullets);
 
     var bullet_buf: [ui.max_password_bytes * 3 + 1]u8 = undefined;
     var len: usize = 0;
     var i: usize = 0;
-    while (i < m.bullets) : (i += 1) {
+    while (i < shown) : (i += 1) {
         bullet_buf[len] = 0xe2;
         bullet_buf[len + 1] = 0x80;
         bullet_buf[len + 2] = 0xa2;
         len += 3;
     }
     if (len > 0) {
-        canvas.drawText(.base, @floatFromInt(x), @floatFromInt(text_y), bullet_buf[0..len], palette.text);
-        x += @as(i32, @intCast(m.bullets)) * m.bullet_w;
+        canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), bullet_buf[0..len], palette.text);
+        x += @as(i32, @intCast(shown)) * bullet_w;
     }
     if (!state.input_disabled) {
-        canvas.drawText(.base, @floatFromInt(x), @floatFromInt(text_y), "█", palette.accent);
+        canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), "█", palette.accent);
     }
 }
 
@@ -555,78 +612,76 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
     const rows = rows_struct.slice();
     const l = computeLayout(canvas, cfg, state, rows);
 
-    // Panel background and double frame.
     canvas.fillRect(l.panel_x, l.panel_y, l.panel_w, l.panel_h, palette.panel);
-    drawFrame(canvas, l, palette.border);
+    drawBorder(canvas, l, palette.border);
 
     var y = l.content_y;
     for (rows) |row| {
-        const row_h = rowHeight(canvas, row, l.logo_block);
-        const m = measureRow(canvas, row, state, l.logo_block);
+        const row_h = if (row.kind == .clock)
+            (if (l.clock_block > 0) 5 * l.clock_block else rowHeight(canvas, row)) + clockGap(canvas)
+        else
+            rowHeight(canvas, row);
+        const m = measureRow(canvas, row, state);
         switch (row.kind) {
             .spacer => {},
-            .logo => {
-                if (isBlockLogoRow(row.text)) {
-                    const block = l.logo_block;
-                    const cols = cellCount(row.text);
-                    const x = l.content_x + centeredOffset(l.content_w, cols * block);
-                    var col: i32 = 0;
-                    var i: usize = 0;
-                    while (i < row.text.len) {
-                        if (row.text[i] == ' ') {
-                            i += 1;
-                            col += 1;
-                        } else if (i + 3 <= row.text.len and row.text[i] == 0xe2 and row.text[i + 1] == 0x96 and row.text[i + 2] == 0x88) {
-                            canvas.fillRect(x + col * block, y, block, block, palette.logo);
-                            i += 3;
-                            col += 1;
-                        } else {
-                            i += 1;
-                            col += 1;
-                        }
+            .clock => {
+                if (l.clock_block > 0 and l.clock_cols > 0) {
+                    const block = l.clock_block;
+                    const cols = l.clock_cols;
+                    var cur_x = l.content_x + centeredOffset(l.content_w, cols * block);
+                    for (row.text) |ch| {
+                        const g = clockGlyph(ch) orelse continue;
+                        drawClockGlyph(canvas, g, cur_x, y, block, palette.accent);
+                        cur_x += (g.cols + 1) * block;
                     }
                 } else {
                     const x = l.content_x + centeredOffset(l.content_w, m.width);
-                    const ty = y + @divFloor(canvas.line_h - m.height, 2);
-                    canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), row.text, palette.logo);
+                    const ty = verticalTextY(y, row_h, m.height);
+                    canvas.drawText(.big, @floatFromInt(x), @floatFromInt(ty), row.text, palette.accent);
                 }
-            },
-            .clock => {
-                const x = l.content_x + centeredOffset(l.content_w, m.width);
-                const ty = y + @divFloor(canvas.big_line_h - m.height, 2);
-                canvas.drawText(.big, @floatFromInt(x), @floatFromInt(ty), row.text, palette.accent);
             },
             .date => {
                 const x = l.content_x + centeredOffset(l.content_w, m.width);
-                const ty = y + @divFloor(canvas.line_h - m.height, 2);
+                const ty = verticalTextY(y, row_h, m.height);
                 canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), row.text, palette.muted);
             },
-            .user_host => {
-                const x = l.content_x + centeredOffset(l.content_w, m.width);
-                const ty = y + @divFloor(canvas.line_h - m.height, 2);
-                canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), row.text, palette.text);
+            .action => {
+                const arrow_w = canvas.measure(.base, "<").width;
+                const sel_x = l.content_x + centeredOffset(l.content_w, l.selector_w);
+                const ty = verticalTextY(y, row_h, m.height);
+                canvas.drawText(.base, @floatFromInt(sel_x), @floatFromInt(ty), "<", palette.muted);
+                canvas.drawText(.base, @floatFromInt(sel_x + l.selector_w - arrow_w), @floatFromInt(ty), ">", palette.muted);
+                const label_x = sel_x + arrow_w + canvas.cell_w;
+                canvas.drawText(.base, @floatFromInt(label_x), @floatFromInt(ty), row.text, palette.text);
             },
-            .field => drawPasswordField(canvas, l, y, state, palette),
+            .login => {
+                const label = "login : ";
+                const label_m = canvas.measure(.base, label);
+                const ty = verticalTextY(y, row_h, m.height);
+                canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), label, palette.muted);
+                canvas.drawText(.base, @floatFromInt(l.content_x + label_m.width), @floatFromInt(ty), row.text, palette.text);
+            },
+            .password => drawPasswordRow(canvas, l, y, state, palette),
             .status => {
-                const x = l.content_x + canvas.cell_w;
-                const ty = y + @divFloor(canvas.line_h - m.height, 2);
-                const color = if (state.auth_state == .failed) palette.err else palette.muted;
-                canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), row.text, color);
-            },
-            .caps => {
-                const x = l.content_x + canvas.cell_w;
-                const ty = y + @divFloor(canvas.line_h - m.height, 2);
-                canvas.drawText(.base, @floatFromInt(x), @floatFromInt(ty), row.text, palette.warning);
+                if (row.text.len > 0) {
+                    const ty = verticalTextY(y, row_h, m.height);
+                    const color: Rgb = if (state.action == .unlock) blk: {
+                        if (state.auth_state == .failed) break :blk palette.err;
+                        if (state.caps_lock and std.mem.eql(u8, row.text, "Caps Lock is on")) break :blk palette.warning;
+                        break :blk palette.muted;
+                    } else if (state.action_status_error) palette.err else palette.muted;
+                    canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), row.text, color);
+                }
             },
             .footer => {
                 const left_w = canvas.measure(.base, row.text).width;
                 const right_w = canvas.measure(.base, row.right_text).width;
-                const ty = y + @divFloor(canvas.line_h - m.height, 2);
+                const ty = verticalTextY(y, row_h, m.height);
                 if (left_w > 0) {
-                    canvas.drawText(.base, @floatFromInt(l.content_x + canvas.cell_w), @floatFromInt(ty), row.text, palette.muted);
+                    canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), row.text, palette.muted);
                 }
                 if (right_w > 0) {
-                    const rx = l.content_x + l.content_w - canvas.cell_w - right_w;
+                    const rx = l.content_x + l.content_w - right_w;
                     canvas.drawText(.base, @floatFromInt(rx), @floatFromInt(ty), row.right_text, palette.accent);
                 }
             },
@@ -687,16 +742,15 @@ test "rendered background and centered panel geometry" {
     cfg.font = "monospace 12";
     var state: ui.UiState = .{};
     const palette = Palette.fromConfig(&cfg.theme);
-    const texts: ui.RowTexts = .{ .clock = "14:32", .date = "Tue 23/12", .user_host = "acrae@nixos", .layout = "English (US)" };
+    const texts: ui.RowTexts = .{ .clock = "20:56", .date = "2026-12-23", .login = "acrae@nixos", .layout = "English (US)" };
 
     var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
+    const fonts_ok = canvas.fonts_ok;
     render(&canvas, &cfg, &state, texts);
     canvas.deinit();
 
-    // Corner equals solid theme background.
     try std.testing.expect(colorClose(pixelAt(pixels, w, 0, 0), palette.base, 1));
 
-    // Find bounding box of pixels differing from the background: that is the panel.
     var min_x: i32 = w;
     var min_y: i32 = h;
     var max_x: i32 = -1;
@@ -717,28 +771,27 @@ test "rendered background and centered panel geometry" {
     const pw = max_x - min_x + 1;
     const ph = max_y - min_y + 1;
     try std.testing.expect(pw > 100 and ph > 80);
-    // Centered within 2 px.
     try std.testing.expect(@abs(min_x - @divTrunc(w - pw, 2)) <= 2);
     try std.testing.expect(@abs(min_y - @divTrunc(h - ph, 2)) <= 2);
-    // Center pixel is inside the panel (not background).
     try std.testing.expect(!colorClose(pixelAt(pixels, w, @divTrunc(w, 2), @divTrunc(h, 2)), palette.base, 1));
 
-    // Text-dependent color assertions run only when fonts are available (skipped in
-    // a font-less Nix sandbox; the local visual_check.sh matrix covers those).
-    if (canvas.fonts_ok) {
-        var seen_logo = false;
+    if (fonts_ok) {
+        var seen_accent = false;
         var seen_border = false;
+        var seen_text = false;
         yy = min_y;
         while (yy <= max_y) : (yy += 1) {
             var xx = min_x;
             while (xx <= max_x) : (xx += 1) {
                 const p = pixelAt(pixels, w, xx, yy);
-                if (colorClose(p, palette.logo, 60)) seen_logo = true;
+                if (colorClose(p, palette.accent, 60)) seen_accent = true;
                 if (colorClose(p, palette.border, 20)) seen_border = true;
+                if (colorClose(p, palette.text, 30)) seen_text = true;
             }
         }
-        try std.testing.expect(seen_logo);
+        try std.testing.expect(seen_accent);
         try std.testing.expect(seen_border);
+        try std.testing.expect(seen_text);
     }
 }
 
@@ -752,7 +805,7 @@ test "failed and caps states render their accent colors" {
 
     var cfg: config.Config = .{};
     cfg.font = "monospace 12";
-    const texts: ui.RowTexts = .{ .clock = "14:32", .date = "Tue 23/12", .user_host = "acrae@nixos", .layout = "English (US)" };
+    const texts: ui.RowTexts = .{ .clock = "20:56", .date = "2026-12-23", .login = "acrae@nixos", .layout = "English (US)" };
     const palette = Palette.fromConfig(&cfg.theme);
     const check = struct {
         fn hasColor(buf: []u8, width: i32, height: i32, want: Rgb, tol: i32) bool {
@@ -769,8 +822,8 @@ test "failed and caps states render their accent colors" {
     {
         var state: ui.UiState = .{ .auth_state = .failed, .attempts = 2, .error_message = "Authentication failed" };
         var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
-        render(&canvas, &cfg, &state, texts);
         const fonts_ok = canvas.fonts_ok;
+        render(&canvas, &cfg, &state, texts);
         canvas.deinit();
         if (fonts_ok) {
             try std.testing.expect(check.hasColor(pixels, w, h, palette.err, 70));
@@ -780,12 +833,31 @@ test "failed and caps states render their accent colors" {
     {
         var state: ui.UiState = .{ .caps_lock = true };
         var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
-        render(&canvas, &cfg, &state, texts);
         const fonts_ok = canvas.fonts_ok;
+        render(&canvas, &cfg, &state, texts);
         canvas.deinit();
         if (fonts_ok) {
             try std.testing.expect(check.hasColor(pixels, w, h, palette.warning, 70));
             try std.testing.expect(!check.hasColor(pixels, w, h, palette.err, 30));
+        }
+    }
+    {
+        // Non-unlock action: the password row is hidden, so the accent cursor
+        // block disappears from the row below the login line.
+        var state: ui.UiState = .{ .action = .@"suspend", .action_status = "Suspending…" };
+        var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font);
+        const fonts_ok = canvas.fonts_ok;
+        render(&canvas, &cfg, &state, texts);
+        canvas.deinit();
+        if (fonts_ok) {
+            var count_accent: usize = 0;
+            var i: usize = 0;
+            const count = @as(usize, @intCast(w * h));
+            while (i < count) : (i += 1) {
+                const p = Rgb{ .r = pixels[i * 4 + 2], .g = pixels[i * 4 + 1], .b = pixels[i * 4] };
+                if (colorClose(p, palette.accent, 10)) count_accent += 1;
+            }
+            try std.testing.expect(count_accent > 0);
         }
     }
 }

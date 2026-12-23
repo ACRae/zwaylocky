@@ -27,7 +27,7 @@ pub const Cli = struct {
     preview_path: ?[]const u8 = null,
     preview_size: PreviewSize = .{ .w = 1920, .h = 1080 },
     preview_scale: i32 = 1,
-    preview_state: ui.PreviewState = .idle,
+    preview_state: ui.PreviewState = .unlock,
 };
 
 pub fn parsePreviewSize(spec: []const u8) ?PreviewSize {
@@ -145,7 +145,8 @@ const help_text =
     \\      --preview PATH      Render the UI to a PNG file and exit
     \\      --preview-size WxH  Logical preview size (default: 1920x1080)
     \\      --preview-scale N   Integer scale factor 1-4 (default: 1)
-    \\      --preview-state S   idle | typing | checking | failed | caps | minimal
+    \\      --preview-state S   unlock | typing | checking | failed | caps |
+    \\                          suspend | shutdown | logout | reboot | minimal
     \\
 ;
 
@@ -243,7 +244,7 @@ fn runPreview(io: Io, gpa: std.mem.Allocator, env: *const std.process.Environ.Ma
     const texts: ui.RowTexts = .{
         .clock = clock,
         .date = date,
-        .user_host = user_host,
+        .login = user_host,
         .layout = layout,
     };
 

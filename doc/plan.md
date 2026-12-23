@@ -5,21 +5,26 @@
 A small, fast Wayland screen locker for **sway** with a **ly-inspired TUI look**, written in
 Zig 0.17 with no third-party Zig dependencies: a drop-in replacement for the `swaylock` +
 `swaylock-blur` setup on this NixOS + sway machine. The lock screen is a centered, hard-edged
-text panel (box frame, ASCII-art logo, clock/date, user@host, masked password field, status
-lines and key hints) over a solid Catppuccin Mocha background or an optional blurred screenshot.
-It locks through `ext-session-lock-v1` and authenticates through PAM asynchronously.
+panel (large block-ASCII clock, date, `< action >` selector for unlock/suspend/shutdown/logout/
+reboot, fixed `login : user@host` row, `password :` row only in unlock mode, status line and
+footer hints + keyboard-layout indicator) over a solid Catppuccin Mocha background or an
+optional blurred screenshot. It locks through `ext-session-lock-v1` and authenticates through
+PAM asynchronously.
 
 ## Goals
 
 1. **Secure session lock**: speak `ext-session-lock-v1` directly (the protocol swaylock 1.8
    uses), with a lock surface for every output, and never rely on layer-shell for locking.
-2. **ly-inspired look**: centered text-mode panel with a hard-edged box frame, big block
-   ASCII-art logo spelling `zwaylocky`, clock + date, `user@host`, masked password field with a
-   cursor, error + failed-attempt line, Caps Lock warning, keyboard-layout indicator and a key
-   hints footer. All on by default, all configurable.
-3. **ly TUI typography**: monospace character-grid layout rendered with Cairo/Pango at the
-   output's integer scale — crisp, hard-edged (no rounded rectangles, no shadows), Catppuccin
-   Mocha palette matching the bar.
+2. **ly-inspired look**: centered single-line box panel with a big block-ASCII clock (rendered
+   as Cairo squares like the old `zwaylocky` logo), date beneath it, a `< action >` selector
+   (unlock, suspend, shutdown, logout, reboot), fixed `login : user@host` row, `password :` row
+   shown only when unlock is selected (masked bullets + cursor), error/checking/action status
+   line, Caps Lock warning, and bottom footer hints + keyboard-layout indicator. All on by
+   default, all configurable.
+3. **ly TUI typography**: monospace layout rendered directly on the Wayland surface with
+   Cairo/Pango at the output's integer scale — crisp, hard-edged (no rounded rectangles, no
+   shadows), Catppuccin Mocha palette matching the bar; only the big clock uses block-ASCII
+   glyph cells (Cairo squares), everything else is real Pango text.
 4. **Reliable authentication**: libpam (`pam_unix` by default) on a worker thread so a slow PAM
    module never freezes the UI; own PAM service `zwaylocky`, overridable with
    `--pam-service`; passwords never logged and buffers zeroed.
@@ -31,8 +36,8 @@ It locks through `ext-session-lock-v1` and authenticates through PAM asynchronou
    already-locked guard) replaces `swaylock-blur`; blur/screenshot capture stays outside the
    locker, so the client has no capture dependency.
 7. **Configurable ZON config**: `~/.config/zwaylocky/config.zon` (same convention as
-   i3status-zig): theme palette, font, logo lines, UI toggles, clock/date formats, background,
-   scaling, dim, PAM service.
+   i3status-zig): theme palette, font, UI toggles, panel/selector widths, clock/date formats,
+   background, scaling, dim, PAM service.
 8. **NixOS first-class**: flake package (`zigStdenv` + `zig.hook`, ReleaseSafe), devShell, and a
    NixOS module (`programs.zwaylocky.enable`, installing the package and defining the
    `zwaylocky` PAM service); `zig build` Debug loop, `nix build .` only at release checkpoints.
@@ -70,7 +75,7 @@ It locks through `ext-session-lock-v1` and authenticates through PAM asynchronou
 | # | Requirement | How zwaylocky meets it |
 |---|---|---|
 | 1 | Real session lock | `ext-session-lock-v1` lock + per-output lock surfaces; wait for `locked`; unlock only after PAM success via `unlock_and_destroy` + `wl_display.sync`. |
-| 2 | ly-inspired screen | Centered TUI panel on a cell grid: double-line hard-edged box, `zwaylocky` block ASCII logo, clock + date, `user@host`, `Password:` + bullets + cursor, error/attempts, Caps Lock warning, layout indicator, key hints footer. |
+| 2 | ly-inspired screen | Centered single-line box: big block-ASCII clock (Cairo squares), date below, centered `< action >` selector (unlock/suspend/shutdown/logout/reboot), fixed `login : user@host`, `password :` bullets + cursor only on unlock, error/checking/status line, Caps Lock warning, footer hints + layout indicator. |
 | 3 | Readable background | Solid Catppuccin Mocha `#1e1e2e` default; optional PNG wallpaper with fill/fit/stretch/center scaling and dim overlay. |
 | 4 | Correct lock ordering | `-f/--daemonize`: parent exits 0 only after `locked` (status pipe from child); `--ready-fd FD` writes `\n` on `locked`; failures before lock exit non-zero. |
 | 5 | Suspension/power races | `locked` is only sent by the compositor after a locked frame is presented on all outputs; the wrapper chains power-off after that. `before-sleep` lock command returns then, and never hangs when already locked. |
@@ -88,19 +93,20 @@ It locks through `ext-session-lock-v1` and authenticates through PAM asynchronou
 | D2 | Lock via `ext-session-lock-v1` only. No layer-shell fallback. | `zwlr_layer_shell_v1` fullscreen overlay; sway-specific IPC. | Compositor-enforced security: blanks all outputs before `locked`, blocks normal clients, keeps session locked if the client dies. Layer-shell can be covered/raced and is not a lock protocol. |
 | D3 | Lock lifecycle: create lock + a lock surface per `wl_output` (present and hotplugged), ack first `configure` before any commit, attach buffers matching configured logical size × integer output scale; wait for `locked`; only then signal ready-fd/daemonize parent. Handle `finished` before `locked` as "already locked/denied" (exit non-zero), after `locked` as compositor ending lock; unlock only via `unlock_and_destroy`, followed by `wl_display.sync` before exit. | Single output; commit before ack; exit on TERM/SIGPIPE. | Protocol requirements (`ext-session-lock-v1.xml`); prevents races with suspend/power-off; avoids protocol errors. |
 | D4 | Signal policy: SIGTERM/SIGINT/SIGHUP ignored while locked (exiting would leave the session locked); SIGPIPE ignored always; before `locked` a termination signal cleans up with `destroy` (not unlock) and exits non-zero; Wayland display error/EOF exits (compositor policy keeps lock). | Default signal termination. | A stray signal or closed pipe must never strand or prematurely tear down a locked session; `before-sleep`/`swayidle` robustness. |
-| D5 | Rendering: raw Wayland + wl_shm ARGB8888 buffers + Cairo/Pango + xkbcommon; hard-edged Cairo rectangles for the panel frame on a monospace cell grid; Pango for all text/logo/box content; Cairo PNG loader for optional wallpaper. Integer output scale only. | Pure Zig bitmap-font renderer; GTK; pre-rendered atlas. | Agreed with user; crisp text at any scale, reuses i3status-zig's verified Pango/Cairo/Wayland code patterns; no GTK. |
-| D6 | Look defaults (all ON): double-line box frame, block ASCII-art logo spelling `zwaylocky`, clock + date, `user@host`, `Password:` field with `•` bullets + block cursor, error line + failed-attempt count, Caps Lock warning, keyboard-layout indicator, footer hints (`Enter unlock · Esc clear`). All are ZON toggles. | Minimal password-only screen; logo off. | Agreed with user; ly-inspired TUI completeness with zero clutter (status lines only appear when relevant). |
-| D7 | Theme: Catppuccin Mocha defaults matching the bar and the old `swaylock -c 1e1e2e`: background `#1e1e2e` (base), panel `#181825` (mantle), border `#89b4fa` (blue), logo/accent `#cba6f7` (mauve), text `#cdd6f4`, muted `#7f849c` (overlay1), field `#313244` (surface0), error `#f38ba8` (red), warning `#f9e2af` (yellow). Configurable palette. Default font `JetBrainsMono Nerd Font 14` (must be monospace for the ASCII logo/grid; Pango cell metrics derived from the loaded font). | ly classic blue; monochrome; hardcoded palette. | Agreed with user; matches desktop; palette/font overridable in config. |
+| D5 | Rendering: raw Wayland + wl_shm ARGB8888 buffers + Cairo/Pango + xkbcommon; single-line hard-edged Cairo rectangle for the panel frame; Pango for date/action/login/password/status/footer text; the big clock is block-ASCII digits (5x5 block font for 0-9, colon, space) drawn as filled Cairo squares on a square grid (falling back to large Pango text for unsupported time formats); Cairo PNG loader for optional wallpaper. Integer output scale only. | Pure Zig bitmap-font renderer; GTK; pre-rendered atlas. | Agreed with user: mockup is layout/style only, real UI rendered directly on Wayland, but the clock keeps the block-ASCII logo style; reuses i3status-zig's verified Pango/Cairo/Wayland patterns; no GTK. |
+| D6 | Look defaults (all ON): centered 69-cell single-line box, top spacer + big block-ASCII clock (`%H:%M`), date beneath (`%Y-%m-%d`), centered `< action >` selector row (`unlock`, `suspend`, `shutdown`, `logout`, `reboot`), fixed `login : user@host` row, `password :` row with `•` bullets + block cursor shown only in unlock mode (reserved height in other actions so the panel does not resize), status row (checking/error + attempts/Caps Lock/action status), footer hints (`←/→ action · Enter confirm · Esc clear`) and active keyboard-layout indicator at bottom. `panel_width` default 69 cells, `selector_width` default 50 cells. | Minimal password-only screen; old logo layout. | User mockup (layout/style) with the block-ASCII clock requested explicitly; stable panel size, clean centered TUI. |
+| D7 | Theme: Catppuccin Mocha defaults matching the bar and the old `swaylock -c 1e1e2e`: background `#1e1e2e` (base), panel `#181825` (mantle), border/accent/clock/cursor/layout `#89b4fa` (blue), text `#cdd6f4`, muted `#7f849c` (overlay1), error `#f38ba8` (red), warning `#f9e2af` (yellow). Configurable palette. Default font `JetBrainsMono Nerd Font 14` (monospace; Pango cell metrics derived from the loaded font). | ly classic blue; monochrome; hardcoded palette. | Agreed with user; matches desktop; palette/font overridable in config. |
 | D8 | Background: solid theme color by default; `-i/--image PATH` loads a PNG via Cairo; `-s/--scaling fill|fit|stretch|center`; config/CLI dim overlay (`0.0`–`0.9`); load failure logs and falls back to solid. No built-in capture/blur. `contrib/zwaylocky-blur` replaces `swaylock-blur` (pgrep guard, grim, magick blur, `zwaylocky -f -i ... -s fill`, fallback `-c`). | Built-in grim/screencopy; always blurred background. | Agreed with user; keeps locker small and compositor-agnostic; preserves the existing blurred-screenshot workflow via the wrapper. |
 | D9 | Authentication: libpam via extern declarations (`pam_start`, `pam_authenticate`, `pam_end`), `struct pam_conv` with conversation answering `PAM_PROMPT_ECHO_OFF` with the password and `PAM_PROMPT_ECHO_ON` with the username (other styles error/info ignored); auth runs on a detached worker thread per attempt with a fixed 256-byte password copy; result posted on a pipe (polled with Wayland fd); main thread clears/zeroes and unlocks on `PAM_SUCCESS`; failures map to a friendly message + attempt counter. Only `pam_authenticate` (no session/credential/account phase, matching swaylock). Empty password ignored by default. Input disabled while checking. | Forked helper, PAM via subprocess, synchronous PAM. | Verified PAM API/constants on this machine; worker thread keeps UI responsive; minimal privilege surface. |
 | D10 | PAM service default `zwaylocky`; `--pam-service NAME` override. NixOS module sets `security.pam.services.zwaylocky = { }` (standard `pam_unix` rules, identical mechanism to `programs.sway`'s `pam.swaylock`). Pre-check `/etc/pam.d/<service>` (or PAM start error) for a friendly message suggesting `--pam-service swaylock` / enabling the module. | Reuse `swaylock` service by default. | Own service avoids depending on swaylock's package; `--pam-service swaylock` available for immediate live testing on this machine. |
-| D11 | Input: compositor keymap from `wl_keyboard.keymap` → xkbcommon `xkb_keymap_new_from_string` (format 1 = text v1); keycode = evdev + 8; text via `xkb_state_key_get_utf8`, special keys via `xkb_state_key_get_one_sym` (Backspace, Return/KP_Enter, Escape); modifiers via `xkb_state_update_mask`; Caps Lock from the `Lock` modifier; layout name from `xkb_keymap_layout_get_name(active group)` (display name supplied by the keymap, no hardcoded mapping table). Editing: printable UTF-8 append (max 255 bytes), Backspace removes one codepoint, Esc or Ctrl+U clears the field, Ctrl+W deletes the last word, Enter submits; wlroots repeat events (`wl_keyboard.key` state 2) are handled, `repeat_info` parsed. | Hardcoded keymap; keycode tables; manual language mapping. | Respects the user's active layouts/modifiers without locale magic; verified protocol/xkb APIs recorded in `doc/protocols.md`. |
-| D12 | Config: ZON parsed with `std.zon.parse.fromSlice` (same as i3status-zig), default path `$XDG_CONFIG_HOME/zwaylocky/config.zon` or `~/.config/zwaylocky/config.zon`, `-C/--config PATH`; CLI flags override config; invalid explicit config is an error. Fields: theme colors, font, logo lines/show_logo, UI toggles, time/date formats, background image/scaling/dim, pam_service, panel width override. | TOML/INI/JSON; CLI-only. | Native Zig parser, comments allowed, no deps, consistent with i3status-zig. |
-| D13 | CLI: `-f/--daemonize`, `--ready-fd FD`, `-i/--image PATH`, `-s/--scaling fill|fit|stretch|center`, `-c/--color HEX`, `-C/--config PATH`, `--pam-service NAME`, `--pam-confdir DIR` (testing aid using `pam_start_confdir`), `-d/--debug`, `-h/--help`, `-v/--version`, plus developer flags `--preview PATH [--preview-size WxH] [--preview-scale N] [--preview-state STATE]` for offscreen PNG rendering without Wayland/PAM. Unknown/invalid args exit 2. | Minimal flags only; swaylock config-file compatibility. | Covers current swaylock-blur workflow and gives a fast visual test path plus end-to-end PAM unlock tests with a temp `pam_permit` service; no TOML/swaylock-config emulation. |
+| D11 | Input: compositor keymap from `wl_keyboard.keymap` → xkbcommon `xkb_keymap_new_from_string` (format 1 = text v1); keycode = evdev + 8; text via `xkb_state_key_get_utf8`, special keys via `xkb_state_key_get_one_sym` (Backspace, Return/KP_Enter, Escape, Left, Right); modifiers via `xkb_state_update_mask`; Caps Lock from the `Lock` modifier; layout name from `xkb_keymap_layout_get_name(active group)` (display name supplied by the keymap, no hardcoded mapping table). In unlock mode: printable UTF-8 append (max 255 bytes), Backspace removes one codepoint, Esc/Ctrl+U clears, Ctrl+W deletes word, Enter submits PAM. Left/Right cycle the action selector in every mode; Esc returns to unlock when another action is selected; Enter confirms non-unlock actions; repeated Enter/Esc events are ignored; typing/Backspace are ignored outside unlock. wlroots repeat events (`wl_keyboard.key` state 2) are handled, `repeat_info` parsed. | Hardcoded keymap; keycode tables; manual language mapping. | Respects the user's active layouts/modifiers without locale magic; verified protocol/xkb APIs recorded in `doc/protocols.md`. |
+| D12 | Config: ZON parsed with `std.zon.parse.fromSlice` (same as i3status-zig), default path `$XDG_CONFIG_HOME/zwaylocky/config.zon` or `~/.config/zwaylocky/config.zon`, `-C/--config PATH`; CLI flags override config; invalid explicit config is an error. Fields: theme colors (background/panel/border/text/muted/error_color/warning/accent), font, UI toggles (clock/date/login/error/attempts/caps/hints/layout), padding_x/y, panel_width (default 69 cells), selector_width (default 50 cells), time/date formats, background image/scaling/dim, pam_service/pam_confdir. | TOML/INI/JSON; CLI-only. | Native Zig parser, comments allowed, no deps, consistent with i3status-zig. |
+| D13 | CLI: `-f/--daemonize`, `--ready-fd FD`, `-i/--image PATH`, `-s/--scaling fill|fit|stretch|center`, `-c/--color HEX`, `-C/--config PATH`, `--pam-service NAME`, `--pam-confdir DIR` (testing aid using `pam_start_confdir`), `-d/--debug`, `-h/--help`, `-v/--version`, plus developer flags `--preview PATH [--preview-size WxH] [--preview-scale N] [--preview-state STATE]` for offscreen PNG rendering without Wayland/PAM. Preview states: `unlock` (alias `idle`), `typing`, `checking`, `failed`, `caps`, `suspend`, `shutdown`, `logout`, `reboot`, `minimal`. Unknown/invalid args exit 2. | Minimal flags only; swaylock config-file compatibility. | Covers current swaylock-blur workflow and gives a fast visual test path plus end-to-end PAM unlock tests with a temp `pam_permit` service; no TOML/swaylock-config emulation. |
 | D14 | Event loop: single-threaded poll over Wayland display fd + PAM result pipe + timeout to next clock tick/redraw; flush outgoing Wayland requests before poll; nonblocking reads; double-buffer per lock surface with `wl_buffer.release` flow control; redraw only on state change/auth result/output change/clock tick (next minute boundary, or every second if time format contains `%S`). | libwayland event loop; threads per surface; fixed tick. | Minimal, deterministic, idle-friendly; no locks on UI state; matches i3status-zig popup-loop experience. |
 | D15 | Multi-output: one lock surface per `wl_output`, identical centered UI on each (shared password/status state), shared keyboard events; wl_output scale → `wl_surface.set_buffer_scale` + scaled Cairo buffer; hotplug add/remove during lock; output removed destroys its lock surface. | Primary-output only; mirror via single surface. | `ext-session-lock-v1` expects surfaces for advertised outputs; cheap to support from the start; single output today. |
 | D16 | Nix: `flake.nix` with `nixpkgs` pinned to the same rev as the sibling projects; `packages.default` via `zigStdenv.mkDerivation` + `zig.hook` + `pkg-config`, `buildInputs` pango/cairo/glib/libxkbcommon/pam, `-Doptimize=ReleaseSafe`, tests in check phase; `devShells.default` with zig/pkg-config/libs + wayland-protocols; `nixosModules.default` exposing `programs.zwaylocky.{enable,package}` and defining `security.pam.services.zwaylocky = {}`. `build.zig` keeps pkg-config + `/nix/store` fallback discovery for plain `zig build`. | Separate packaging repo; home-manager module. | Matches existing projects; NixOS classic `/etc/nixos` setup (no home-manager); PAM service is the only OS integration needed. |
 | D17 | Testing and visual verification (a first-class phase): `zig build test --summary all`, `zig test tools/zig_probe.zig`, `zig fmt --check`; offscreen `--preview` PNG harness rendering a state/size/config matrix; automated pixel/layout checks; **every UI milestone renders PNGs and the developer opens/inspects them**; nested-sway live lock + external screenshot (`grim`) inspected visually; final M4 visual sign-off reviewing screenshots with the user; real-session smoke test with the user only after nested tests pass; `nix build .` at release checkpoints. | Tests only, no screenshots; snapshot goldens only. | User explicitly asked for a testing phase that checks output and prints the screen to see it works and looks right; preview PNGs make UI review fast and reproducible, nested sway proves the real Wayland path, inspection catches typography/alignment issues tests cannot. |
+| D18 | Action selector: `unlock` → `suspend` → `shutdown` → `logout` → `reboot` (wrap both ways with Left/Right). Unlock shows the password row and submits PAM; other actions hide the password row (reserved blank row, stable panel size) and Enter runs the same commands as the existing power-menu: `systemctl suspend`, `systemctl poweroff`, `swaymsg exit`, `systemctl reboot` (detached child thread reaps it; executable resolved via PATH first; action status shown in the status row). Esc returns to unlock; cycling clears action status; no session unlock happens for non-unlock actions. | Password-only lock; external power menu. | User mockup; matches the machine's power-menu commands; safe because shutdown/reboot/logout end the session while suspend keeps the lock surfaces. |
 
 ## Architecture
 
@@ -108,14 +114,14 @@ Implemented layout (all modules below exist and are unit-tested):
 
 ```
 src/main.zig        entry point: CLI parsing, config loading, signals, daemonize/ready-fd, event loop
-src/config.zig      ZON config + defaults: theme palette, font, logo, UI toggles, clock formats,
-                    background image/scaling/dim, pam service, panel width
-src/ui.zig          pure UI state + layout: password buffer editing (UTF-8), attempts/error/caps/
-                    layout flags, clock formatting + tick scheduling, cell-grid panel geometry,
-                    simulated preview states (unit-tested, no Wayland/Cairo)
-src/render.zig      Cairo/Pango renderer: full-screen background, ly panel, box frame, logo,
-                    clock/date, user@host, password bullets+cursor, status lines, footer;
-                    offscreen preview PNG output
+src/config.zig      ZON config + defaults: theme palette, font, UI toggles, clock/date formats,
+                    background image/scaling/dim, pam service, panel/selector width
+src/ui.zig          pure UI state: password buffer editing (UTF-8), action selector cycling,
+                    attempts/error/caps flags, action status, clock formatting + tick scheduling,
+                    row model (spacer/clock/date/action/login/password/status/footer), preview states
+src/render.zig      Cairo/Pango renderer: full-screen background, single-line box, block-ASCII
+                    clock (Cairo squares), date, < action > selector, fixed login, password
+                    bullets+cursor (unlock only), status line, footer hints/layout; preview PNG
 src/background.zig  PNG loading via Cairo + fill/fit/stretch/center scaling + dim overlay math
 src/wayland.zig     raw Wayland client: display/registry, wl_compositor, wl_shm, wl_seat/keyboard/
                     pointer, wl_output, ext_session_lock_manager_v1/lock/lock_surface,
@@ -130,7 +136,7 @@ build.zig(+.zon)    build, pkg-config + /nix/store lib discovery, `zig build tes
 flake.nix(.lock)    package (zigStdenv + zig.hook, ReleaseSafe), devShell, NixOS module
 contrib/zwaylocky-blur  wrapper replacing swaylock-blur (pgrep guard, grim + magick + zwaylocky -f)
 tools/zig_probe.zig    hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
-tools/visual_check.sh  render the 15-image preview matrix and run pixel/layout checks
+tools/visual_check.sh  render the 18-image preview matrix and run pixel/layout checks
 tools/nested_check.sh  safe nested-sway live lock check (ready-fd, denial, screenshot)
 tools/nested-sway.config  minimal sway config for nested tests
 contrib/zwaylocky-blur  drop-in replacement for swaylock-blur (grim + magick + zwaylocky -f)
@@ -196,54 +202,58 @@ sway compositor ──wl_display fd──▶ zwaylocky
 
 ### ly-inspired panel layout
 
-Default on 1920×1080, output scale 1, `JetBrainsMono Nerd Font 14`:
+Layout mockup (the mockup's ASCII characters represent layout/style, not literal glyphs;
+everything is rendered directly on Wayland with Cairo/Pango; the clock is block-ASCII drawn
+as Cairo squares). Default on 1920×1080, output scale 1, `JetBrainsMono Nerd Font 14`:
 
 ```
-              ╔══════════════════════════════════════════════════╗
-              ║                                                  ║
-              ║        ███████╗██╗    ██╗ █████╗ ██╗   ██╗         ║
-              ║        ╚══███╔╝██║    ██║██╔══██╗╚██╗ ██╔╝         ║
-              ║          ███╔╝ ██║ █╗ ██║███████║ ╚████╔╝          ║
-              ║         ███╔╝  ██║███╗██║██╔══██║  ╚██╔╝           ║
-              ║        ███████╗╚███╔███╔╝██║  ██║   ██║            ║
-              ║        ╚══════╝ ╚══╝╚══╝ ╚═╝  ╚═╝   ╚═╝            ║
-              ║                  (full "zwaylocky" block logo)    ║
-              ║                                                  ║
-              ║                  14:32  Tue 23/12                ║
-              ║                                                  ║
-              ║                 acrae@nixos                      ║
-              ║                                                  ║
-              ║   Password: •••••••••█                           ║
-              ║   Authentication failed — attempt 2              ║
-              ║   Caps Lock is on                                ║
-              ║                                                  ║
-              ║   Enter unlock   Esc clear           PT          ║
-              ╚══════════════════════════════════════════════════╝
++-------------------------------------------------------------------+
+|                                                                   |
+|                     [big block-ASCII HH:MM]                       |
+|                            2026-12-23                             |
+|                                                                   |
+|               < unlock                                       >    |
+|                                                                   |
+|   login : acrae@nixos                                             |
+|                                                                   |
+|   password :     █                                                |
+|                                                                   |
+|                                                                   |
+|   ←/→ action · Enter confirm · Esc clear           English (US)   |
++-------------------------------------------------------------------+
 ```
 
-* Panel centered horizontally and vertically on every output; width auto-sized to the widest
-  row (logo lines, password field, hints) + padding, or `panel_width` in cells; double-line
-  box frame drawn with hard-edged Cairo rectangles aligned to the monospace cell grid (crisp,
-  font-independent); content laid out in cells using Pango font metrics (digit advance, line
-  height). No rounded corners/shadows (matches hard-edged i3status-zig popups and ly's TUI).
-* Logo: configurable `logo = &.{ "...", ... }` block ASCII-art lines; default spells
-  `zwaylocky`; `show_logo = false` or `logo = &.{}` hides it. Text is rendered by Pango with
-  the configured monospace font.
-* Clock/date: time large/emphasized, date below; configurable `time_format` (default
-  `%H:%M`) and `date_format` (default `%a %d/%m`, matching the bar's `%R`-style date);
-  rendered with libc `strftime` (locale/timezone from the environment); tick on the next
-  minute boundary (or every second when the format contains `%S`).
-* User/host: `username@hostname` from `USER`/`LOGNAME` and `/proc/sys/kernel/hostname`.
-* Password: `Password: ` label + one `•` per input codepoint + filled block cursor; hidden
-  when empty (cursor only). Field uses surface0 background strip.
-* Status area: error line (`Authentication failed — attempt N`, mapped PAM errors like
-  `Too many attempts`, `Authentication service unavailable`) shown after failures; `Checking…`
-  while PAM runs; `Caps Lock is on` warning whenever the xkb Lock modifier is active; layout
-  indicator shows the active keymap layout name (e.g. `Portuguese`, `English (US)`) in the
-  footer. Inactive lines reserve no space (panel recenters cleanly).
-* Footer hints: `Enter unlock · Esc clear` in muted color + layout indicator right-aligned.
-* Preview states (`--preview-state`): `idle`, `typing`, `checking`, `failed`, `caps`,
-  `minimal`, so every visual state can be rendered and inspected without PAM/Wayland.
+* Panel centered horizontally and vertically on every output; single-line hard-edged Cairo
+  frame; content width from `panel_width` (default 69 cells total, auto-expanded if a row
+  needs more, clamped to the output with an 8px margin) + `padding_x` (3 cells) /
+  `padding_y` (1 line). No rounded corners/shadows.
+* Clock: block-ASCII digits rendered as Cairo squares (5×5 block glyphs for `0`–`9`, 1-column
+  colon, 1-column inter-glyph gap; `20:56` is 25 columns; block size 1.5×cell width, shrunk to
+  fit content). Color `accent` (Catppuccin blue). Formats with unsupported characters fall
+  back to large Pango text. `time_format` default `%H:%M`; ticks on the next minute boundary
+  (or every second when the format contains `%S`).
+* Date: centered below the clock with a small gap; `date_format` default `%Y-%m-%d`;
+  libc `strftime` (locale/timezone from environment); color `muted`.
+* Action selector: centered row of `selector_width` cells (default 50): `<` at the left end,
+  `>` at the right end (muted), action name left-aligned after `<` (text color). Actions:
+  `unlock`, `suspend`, `shutdown`, `logout`, `reboot`; cycled with Left/Right and confirmed
+  with Enter (see D18). Password row is hidden while a non-unlock action is selected.
+* Login row: fixed, non-editable `login : user@host` (label muted, value text) from
+  `USER`/`LOGNAME` and `/proc/sys/kernel/hostname`.
+* Password row (unlock only): `password : ` label (muted) + one `•` per input codepoint (text)
+  + filled accent block cursor; no field background strip; bullets clamp to available content
+  width; cursor hidden while a PAM attempt is checking.
+* Status row (reserved, no layout shift): `Checking…` while PAM runs; red error line
+  (`Authentication failed — attempt N`, mapped PAM errors like `Too many attempts`,
+  `Authentication service unavailable`); yellow `Caps Lock is on` warning when the xkb Lock
+  modifier is active; for non-unlock actions, the action status (`Suspending…`, `Shutting
+  down…`, `Logging out…`, `Rebooting…` or `Action failed to start`).
+* Footer: hints `←/→ action · Enter confirm · Esc clear` (muted) left-aligned and active
+  keyboard-layout name (accent) right-aligned inside the panel bottom; a small spacer row
+  separates status from footer.
+* Preview states (`--preview-state`): `unlock` (alias `idle`), `typing`, `checking`, `failed`,
+  `caps`, `suspend`, `shutdown`, `logout`, `reboot`, `minimal` — every visual state can be
+  rendered and inspected without PAM/Wayland.
 
 ### Security model
 
@@ -301,11 +311,11 @@ passing; only the real-session acceptance in M5 remains for the user to confirm.
 
 * `zwaylocky --preview PATH [--preview-size WxH] [--preview-scale N] [--preview-state STATE]`
   renders the exact same Cairo/Pango UI used live, without Wayland or PAM, to a PNG.
-* `tools/visual_check.sh` renders the matrix into `zig-out/preview/`:
-  * 1920×1080@1x: `idle`, `typing`, `checking`, `failed`, `caps`, `minimal` (no logo), and an
-    image-background fill case (generated test PNG);
+* `tools/visual_check.sh` renders the matrix into `zig-out/preview/` (18 PNGs):
+  * 1920×1080@1x: `unlock`, `typing`, `checking`, `failed`, `caps`, `suspend`, `shutdown`,
+    `logout`, `reboot`, `minimal`;
   * 1280×720@2x (2560×1440 buffer) and 800×600@1x small-screen cases;
-  * config variants: alternate palette/font, logo disabled, all toggles enabled.
+  * alternate palette/font/seconds-clock config (`alt.zon`), and wallpaper fill/fit/center/dim.
 * Automated pixel/layout checks (in Zig tests and/or the script): PNG signature and exact
   dimensions, corner pixel equals theme background (or image), non-background bounding box is
   the panel and is centered ±1px, center pixel inside the panel, failed state contains
@@ -313,12 +323,13 @@ passing; only the real-session acceptance in M5 remains for the user to confirm.
   alter the panel height, no all-blank or clipped rows, image case corners differ from solid
   case. These catch regressions cheaply.
 * **Visual inspection (required)**: open the PNGs (image viewer or the coding agent's image
-  read capability), actually look at typography, logo alignment, box frame, spacing,
-  contrast, centering and each state; fix issues and re-render. Record the inspected preview
-  as `doc/preview.png` for the README (done; the first Pango block-glyph render was replaced
-  with crisp Cairo block squares after visual review, and width-aware logo scaling was added
-  after the 800x600 preview showed clipping). A green test suite without visual inspection
-  does not count as done.
+  read capability), actually look at typography, block-ASCII clock alignment, box frame,
+  spacing, contrast, centering and each state; fix issues and re-render. Record the inspected
+  preview as `doc/preview.png` for the README. Visual review drove: switching from the old
+  logo/double-frame layout to the mockup layout (big block-ASCII clock, date, action selector,
+  fixed login, unlock-only password, footer hints/layout), adding clock/date and status/footer
+  spacing, and keeping action previews free of pre-Enter status text. A green test suite
+  without visual inspection does not count as done.
 
 ### 3. Live nested-sway testing (M1–M4)
 
@@ -331,7 +342,9 @@ passing; only the real-session acceptance in M5 remains for the user to confirm.
   host and crop the nested window with `magick` — and **open/inspect the screenshot**. Repeat
   for: empty field, typing bullets/cursor, Caps Lock on, wrong password → error + attempt
   count, checking state, correct password → unlock, second instance → denied (`finished`),
-  image background `-i` fill, output resize/scale.
+  image background `-i` fill, output resize/scale, Left/Right action cycling (live-verified
+  with `wtype`: unlock → suspend hides the password row; safe logout test exits the nested
+  sway via `swaymsg exit` while the outer session stays alive).
 * Verify the nested compositor keeps the session locked when the client is killed (protocol
   behaviour) and that nested sway teardown recovers; never kill a lock client in the real
   session.
@@ -364,7 +377,7 @@ passing; only the real-session acceptance in M5 remains for the user to confirm.
 | Stray SIGTERM/SIGPIPE/kill while locked | Ignore TERM/INT/HUP while locked; ignore SIGPIPE globally; only unlock via PAM success or compositor `finished`. |
 | PAM service missing / slow / blocking | Pre-check `/etc/pam.d/<service>` (friendly message pointing to `--pam-service swaylock` or the NixOS module); auth on worker thread with pipe; UI shows `Checking…`; only `pam_authenticate`. |
 | Password leakage | Zeroed fixed buffers (volatile), copy only for the duration of one worker attempt, no logs, consider `PR_SET_DUMPABLE=0`; cleared field on submit. |
-| Font missing or non-monospace breaks ASCII logo/box alignment | Frame drawn as Cairo rectangles on a font-metric cell grid; Pango family fallback; document monospace requirement; preview matrix with alternate font; config font override. |
+| Font missing or non-monospace breaks ASCII clock/box alignment | Frame drawn as Cairo rectangles; clock blocks derive from measured cell width and are Cairo squares (not font glyphs); Pango family fallback; document monospace requirement; preview matrix with alternate font; config font override. |
 | Wayland protocol errors (commit before ack, null buffer, dimension mismatch, duplicate output) | Follow `doc/protocols.md` from the XML; state machine tests for configure/ack/buffer sizing; nested-sway live tests in M1 before PAM work. |
 | Output hotplug/scale changes during lock | Registry global add/remove handling and mode/scale change reconfiguration; integer scale only, documented; verified in nested sway M4. |
 | Keymap/layout variations; Caps Lock; layout indicator labels | Use compositor keymap with xkbcommon (layout/modifiers respected); special keys via keysyms not layout-dependent bytes; layout name from keymap, no hardcoded mapping table; show layout indicator; tests with fake keymap states. |

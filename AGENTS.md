@@ -6,19 +6,23 @@ Instructions for anyone (human or AI) working in this repository.
 
 **zwaylocky** is a ly-inspired Wayland screen locker for **sway**, written in Zig 0.17. It
 replaces the `swaylock` + `swaylock-blur` setup on this NixOS + sway machine with a centered,
-hard-edged TUI panel (box frame, block ASCII-art logo, clock/date, `user@host`, masked
-password field, status lines, key hints) over a solid Catppuccin Mocha background or an
-optional blurred PNG wallpaper. It locks via `ext-session-lock-v1` and authenticates via PAM
-on a worker thread.
+hard-edged TUI panel over a solid Catppuccin Mocha background or optional blurred PNG:
+big block-ASCII clock (Cairo squares), date, `< action >` selector (unlock, suspend, shutdown,
+logout, reboot), fixed `login : user@host`, a `password :` row shown only in unlock mode,
+status/error line and footer hints + keyboard-layout indicator. It locks via
+`ext-session-lock-v1` and authenticates via PAM on a worker thread.
 
 The North Star:
 
 * **Secure**: `ext-session-lock-v1` only (no layer-shell fallback); compositor guarantees
   the session stays locked if the client dies; never unlock without PAM success; zero
   password memory; never log secrets.
-* **Looks like ly, natively on Wayland**: centered monospace cell-grid TUI panel with
-  hard-edged Cairo rectangles + Pango text; Catppuccin Mocha palette; crisp at integer
-  output scales; every element configurable in ZON.
+* **Looks like ly, natively on Wayland**: centered single-line box; big block-ASCII clock
+  drawn as Cairo squares (same style as the old zwaylocky logo), everything else Pango text
+  rendered directly on the Wayland surface; `< action >` selector (same commands as the
+  existing power-menu); fixed login row; password only on unlock; footer hints + layout
+  indicator; Catppuccin Mocha palette; crisp at integer output scales; toggles/sizes
+  configurable in ZON.
 * **Drop-in for the existing lock workflow**: solid `#1e1e2e` default, optional PNG image
   (`-i`, `-s`, dim), `-f/--daemonize` + `--ready-fd` that return only after `locked` so
   `swayidle ... 'zwaylocky-blur && swaymsg "output * power off"'` and `before-sleep` stay
@@ -54,19 +58,20 @@ All modules below exist and are unit-tested (M0–M4 done, M5 implemented):
 
 ```
 src/main.zig        entry point, CLI parsing, config loading, preview, daemonize/ready-fd, PAM pre-check
-src/config.zig      ZON config + defaults/validation: theme palette, font, logo, UI toggles, clock
-                    formats, background image/scaling/dim, pam service/confdir, panel width
-src/ui.zig          pure UI state + layout: password buffer editing, attempts/error/caps/layout,
-                    clock formatting + tick scheduling, row model, preview states
-src/render.zig      Cairo/Pango renderer: background (solid/PNG+dim), ly panel, double frame,
-                    Cairo-square block logo, clock/date, user@host, password bullets+cursor,
-                    status lines, footer, offscreen preview PNG
+src/config.zig      ZON config + defaults/validation: theme palette, font, UI toggles, clock/date
+                    formats, background image/scaling/dim, pam service/confdir, panel/selector width
+src/ui.zig          pure UI state: password editing, action selector cycling/confirm, attempts/
+                    error/caps/action status, clock formatting + tick scheduling, row model,
+                    preview states
+src/render.zig      Cairo/Pango renderer: background (solid/PNG+dim), single-line panel, block-
+                    ASCII clock (Cairo squares), date, < action > selector, fixed login, unlock-
+                    only password bullets+cursor, status line, footer hints/layout, preview PNG
 src/background.zig  PNG scaling math (fill/fit/stretch/center) + dim alpha
 src/wayland.zig     raw Wayland client: display/registry, wl_compositor, wl_shm, wl_seat/keyboard/
                     pointer, wl_output, ext_session_lock_manager_v1/lock/lock_surface, sync
 src/lock.zig        lock state machine: per-output lock surfaces, configure/ack, shm buffers,
                     locked/finished, hotplug, unlock_and_destroy + sync, PAM worker poll loop,
-                    signal policy, daemon status notification
+                    action execution (systemctl/swaymsg), signal policy, daemon status
 src/pam.zig         libpam extern wrapper, conversation callback, message mapping, job buffers,
                     detached auth worker + result pipe (`pam_start_confdir` for --pam-confdir)
 src/xkb.zig         xkbcommon wrapper: keymap, state/modifiers, UTF-8 text, keysyms, Caps Lock,
@@ -75,7 +80,7 @@ build.zig(+.zon)    build, pkg-config + /nix/store lib discovery, `zig build tes
 flake.nix(.lock)    package (zigStdenv + zig.hook, ReleaseSafe), devShell, NixOS module
 contrib/zwaylocky-blur  drop-in replacement for swaylock-blur (grim + magick + zwaylocky -f)
 tools/zig_probe.zig    hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
-tools/visual_check.sh  render the 15-image preview matrix + ImageMagick pixel/layout checks
+tools/visual_check.sh  render the 18-image preview matrix + ImageMagick pixel/layout checks
 tools/nested_check.sh  safe nested-sway live lock check (ready-fd, denial, host screenshot)
 tools/nested-sway.config  minimal sway config for nested tests
 doc/                plan, milestones, protocols, zig-0.17, README, preview.png
@@ -92,16 +97,17 @@ PATH (as i3status-zig does).
 ```sh
 zig build                          # Debug build -> zig-out/bin/zwaylocky (development loop)
 zig build run -- --version         # build and run
-zig build test --summary all       # 27 unit tests (use --summary all to see counts)
+zig build test --summary all       # 29 unit tests (use --summary all to see counts)
 zig test tools/zig_probe.zig       # verify Zig 0.17 std APIs used by the project
 zig fmt --check src build.zig tools # must pass before committing
 
-# Visual verification: renders zig-out/preview/*.png (15 images) + pixel/layout checks
+# Visual verification: renders zig-out/preview/*.png (18 images) + pixel/layout checks
 ./tools/visual_check.sh
 # Safe live nested-sway test: lock, ready-fd, second-instance denial, host screenshot
 ./tools/nested_check.sh
 # Render one preview by hand:
-zig-out/bin/zwaylocky --preview out.png --preview-state failed --preview-size 1920x1080
+zig-out/bin/zwaylocky --preview out.png --preview-state unlock --preview-size 1920x1080
+# states: unlock | typing | checking | failed | caps | suspend | shutdown | logout | reboot | minimal
 ```
 
 `--pam-confdir DIR` (testing aid, `pam_start_confdir`) lets nested tests use a temporary PAM
@@ -140,16 +146,20 @@ The project has a first-class testing + visual phase (details in `doc/plan.md`):
   Cairo/Pango UI to a PNG without Wayland or PAM. `tools/visual_check.sh` renders the matrix
   into `zig-out/preview/` and runs pixel/layout checks.
 * **Actually look at it**: every UI change/milestone must render preview PNGs and open/
-  inspect them (image viewer, or the agent's image-reading tool). Check typography, ASCII
-  logo alignment, double-line frame, spacing, contrast, centering, clipping and each state.
-  A green test suite alone is not done. `doc/preview.png` is committed for the README; the
-  first visual review replaced Pango block glyphs with Cairo squares and added width-aware
-  logo scaling for 800x600. Show screenshots to the user for final look sign-off.
+  inspect them (image viewer, or the agent's image-reading tool). Check typography, block-
+  ASCII clock alignment, frame, spacing, contrast, centering, clipping and each state (all
+  actions + unlock/typing/checking/failed/caps). A green test suite alone is not done.
+  `doc/preview.png` is committed for the README; visual review drove the mockup redesign
+  (block-ASCII clock, date, `< action >` selector, fixed login, unlock-only password, footer
+  hints/layout) and spacing fixes. Show screenshots to the user for final look sign-off.
 * **Live nested-sway tests**: `./tools/nested_check.sh` (or manual nested sway) locks a
   nested session and captures a real host screenshot into `zig-out/live/nested-lock.png`;
   inspect it and compare against `--preview`. Verified in nested sway: locked surface,
   ready-fd ordering, `-f` parent exit, second-instance denial, SIGTERM ignored while locked,
-  wrong password error via `wtype`, `pam_permit` confdir unlock + clean exit, Esc clear.
+  wrong password error via `wtype`, Esc clear, Left/Right action cycling (password row hides
+  on non-unlock actions), safe logout action (`swaymsg exit` exits only the nested sway),
+  `pam_permit` confdir unlock + clean exit. Never press Enter on suspend/shutdown/reboot in a
+  live session unless you intend to suspend/power off/reboot it.
 * **Real session only in M5**, with the user present, after nested tests and previews pass.
   Never kill a locked client on the real session; remember `ext-session-lock-v1` keeps the
   session locked if the client dies. Recovery: switch VT / restart the compositor. Real

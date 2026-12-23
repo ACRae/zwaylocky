@@ -159,7 +159,7 @@ pub const Lock = struct {
         return .{
             .clock = self.clock_text,
             .date = self.date_text,
-            .user_host = std.mem.sliceTo(&self.user_host_buf, 0),
+            .login = std.mem.sliceTo(&self.user_host_buf, 0),
             .layout = self.display.keyboard_map.layoutName(),
         };
     }
@@ -167,8 +167,75 @@ pub const Lock = struct {
     fn refreshInputState(self: *Lock) void {
         self.state.caps_lock = self.display.keyboard_map.capsLock();
         const layout = self.display.keyboard_map.layoutName();
-        self.state.layout_name = layout;
         self.debug("input changed: caps={} layout={s}", .{ self.state.caps_lock, layout });
+        self.markDirty();
+    }
+
+    fn resolveExecutable(self: *Lock, name: []const u8, buf: []u8) ?[]const u8 {
+        if (std.mem.findScalar(u8, name, '/') != null) {
+            var f = std.Io.Dir.cwd().openFile(self.io, name, .{}) catch return null;
+            f.close(self.io);
+            return name;
+        }
+        const path_env = self.env.get("PATH") orelse "/run/current-system/sw/bin:/usr/bin:/bin";
+        var it = std.mem.splitScalar(u8, path_env, ':');
+        while (it.next()) |dir| {
+            if (dir.len == 0) continue;
+            const p = std.mem.print(buf, "{s}/{s}", .{ dir, name }) catch continue;
+            var f = std.Io.Dir.cwd().openFile(self.io, p, .{}) catch continue;
+            f.close(self.io);
+            return p;
+        }
+        return null;
+    }
+
+    fn reapChild(io: Io, child_val: std.process.Child) void {
+        var child = child_val;
+        _ = child.wait(io) catch {};
+    }
+
+    fn spawnDetached(self: *Lock, exe_name: []const u8, arg: []const u8) bool {
+        var path_buf: [512]u8 = undefined;
+        const exe = self.resolveExecutable(exe_name, &path_buf) orelse {
+            self.debug("executable not found: {s}", .{exe_name});
+            return false;
+        };
+        var child = std.process.spawn(self.io, .{
+            .argv = &.{ exe, arg },
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+        }) catch |err| {
+            self.debug("spawn {s} failed: {s}", .{ exe_name, @errorName(err) });
+            return false;
+        };
+        const t = std.Thread.spawn(.{}, reapChild, .{ self.io, child }) catch |err| {
+            self.debug("reaper spawn failed: {s}", .{@errorName(err)});
+            child.kill(self.io);
+            return false;
+        };
+        t.detach();
+        return true;
+    }
+
+    fn executeAction(self: *Lock) void {
+        const action = self.state.action;
+        if (action == .unlock) return;
+        const started = switch (action) {
+            .@"suspend" => self.spawnDetached("systemctl", "suspend"),
+            .shutdown => self.spawnDetached("systemctl", "poweroff"),
+            .logout => self.spawnDetached("swaymsg", "exit"),
+            .reboot => self.spawnDetached("systemctl", "reboot"),
+            .unlock => false,
+        };
+        if (started) {
+            self.state.action_status = ui.actionStatusText(action);
+            self.state.action_status_error = false;
+            self.debug("action requested: {s}", .{ui.actionName(action)});
+        } else {
+            self.state.action_status = "Action failed to start";
+            self.state.action_status_error = true;
+        }
         self.markDirty();
     }
 
@@ -569,6 +636,7 @@ pub const Lock = struct {
             .ignored => {},
             .changed => self.markDirty(),
             .submit => self.beginAuth(),
+            .confirm_action => self.executeAction(),
         }
     }
 

@@ -10,35 +10,34 @@ pub const ThemeConfig = struct {
     background: []const u8 = "#1e1e2e",
     panel: []const u8 = "#181825",
     border: []const u8 = "#89b4fa",
-    logo: []const u8 = "#cba6f7",
     text: []const u8 = "#cdd6f4",
     muted: []const u8 = "#7f849c",
-    field: []const u8 = "#313244",
     error_color: []const u8 = "#f38ba8",
     warning: []const u8 = "#f9e2af",
     accent: []const u8 = "#89b4fa",
 };
 
 pub const UiConfig = struct {
-    show_logo: bool = true,
     show_clock: bool = true,
     show_date: bool = true,
-    show_user_host: bool = true,
+    show_login: bool = true,
     show_error: bool = true,
     show_attempts: bool = true,
     show_caps: bool = true,
     show_hints: bool = true,
     show_layout: bool = true,
-    padding_x: i32 = 2,
+    padding_x: i32 = 3,
     padding_y: i32 = 1,
-    /// Optional minimum total panel width in monospace cells (0 = auto).
-    panel_width: i32 = 0,
+    /// Desired total panel width in monospace cells (0 = auto).
+    panel_width: i32 = 69,
+    /// Width of the `< action >` selector row in cells (0 = full content width).
+    selector_width: i32 = 50,
 };
 
 pub const BackgroundConfig = struct {
     image: ?[]const u8 = null,
     scaling: Scaling = .fill,
-    /// Black overlay opacity over the background image (0.0–0.9).
+    /// Black overlay opacity over the background image (0.0–0.95).
     dim: f64 = 0.0,
 };
 
@@ -51,20 +50,10 @@ pub const Config = struct {
     ui: UiConfig = .{},
     background: BackgroundConfig = .{},
     time_format: []const u8 = "%H:%M",
-    date_format: []const u8 = "%a %d/%m",
-    logo: []const []const u8 = &default_logo,
+    date_format: []const u8 = "%Y-%m-%d",
 };
 
-/// Block ASCII art spelling "ZWAYLOCKY", 5 rows × 53 columns.
-pub const default_logo = [_][]const u8{
-    "█████ █   █  ███  █   █ █      ███   ████ █   █ █   █",
-    "   █  █   █ █   █ █   █ █     █   █ █     █  █  █   █",
-    "  █   █ █ █ █████  ███  █     █   █ █     ███    ███ ",
-    " █    █ █ █ █   █   █   █     █   █ █     █  █    █  ",
-    "█████  █ █  █   █   █   █████  ███   ████ █   █   █  ",
-};
-
-pub const hint_text = "Enter unlock · Esc clear";
+pub const hint_text = "←/→ action · Enter confirm · Esc clear";
 
 pub fn parseHexColor(spec: []const u8) ?[3]u8 {
     const s = std.mem.trim(u8, spec, " \t\r\n");
@@ -105,16 +94,12 @@ fn validate(cfg: *const Config) bool {
     if (cfg.ui.padding_x < 0 or cfg.ui.padding_x > 8) return false;
     if (cfg.ui.padding_y < 0 or cfg.ui.padding_y > 8) return false;
     if (cfg.ui.panel_width < 0 or cfg.ui.panel_width > 512) return false;
+    if (cfg.ui.selector_width < 0 or cfg.ui.selector_width > 512) return false;
     if (cfg.background.dim < 0.0 or cfg.background.dim > 0.95) return false;
-    if (cfg.logo.len > 32) return false;
-    for (cfg.logo) |line| {
-        if (line.len > 128) return false;
-    }
     const t = cfg.theme;
     if (!validColor(t.background) or !validColor(t.panel) or !validColor(t.border) or
-        !validColor(t.logo) or !validColor(t.text) or !validColor(t.muted) or
-        !validColor(t.field) or !validColor(t.error_color) or !validColor(t.warning) or
-        !validColor(t.accent)) return false;
+        !validColor(t.text) or !validColor(t.muted) or !validColor(t.error_color) or
+        !validColor(t.warning) or !validColor(t.accent)) return false;
     return true;
 }
 
@@ -143,7 +128,7 @@ fn parseZonInternal(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:
     };
     if (!validate(&cfg)) {
         if (path) |p| {
-            std.debug.print("{s}: error: invalid zwaylocky config (colors, font, PAM service, formats, padding or logo)\n", .{p});
+            std.debug.print("{s}: error: invalid zwaylocky config (colors, font, PAM service, formats, padding, panel width or selector width)\n", .{p});
         }
         return error.InvalidConfig;
     }
@@ -163,20 +148,16 @@ test "default config values" {
     try std.testing.expectEqualStrings("zwaylocky", cfg.pam_service);
     try std.testing.expectEqual(default_font, cfg.font);
     try std.testing.expectEqual(Scaling.fill, cfg.background.scaling);
-    try std.testing.expect(cfg.ui.show_logo);
+    try std.testing.expectEqualStrings("%H:%M", cfg.time_format);
+    try std.testing.expectEqualStrings("%Y-%m-%d", cfg.date_format);
+    try std.testing.expect(cfg.ui.show_clock);
     try std.testing.expect(cfg.ui.show_layout);
+    try std.testing.expectEqual(@as(i32, 69), cfg.ui.panel_width);
+    try std.testing.expectEqual(@as(i32, 50), cfg.ui.selector_width);
     try std.testing.expect(validate(&cfg));
-    try std.testing.expectEqual(@as(usize, 5), cfg.logo.len);
-    for (cfg.logo) |line| {
-        var cols: usize = 0;
-        for (line) |b| {
-            if ((b & 0xC0) != 0x80) cols += 1;
-        }
-        try std.testing.expectEqual(@as(usize, 53), cols);
-    }
 }
 
-test "parseHexColor accepts #rgb hex, #rrggbb and #rrggbbaa" {
+test "parseHexColor accepts #rrggbb and #rrggbbaa" {
     try std.testing.expectEqual([3]u8{ 0x1e, 0x1e, 0x2e }, parseHexColor("#1e1e2e").?);
     try std.testing.expectEqual([3]u8{ 0x89, 0xb4, 0xfa }, parseHexColor("#89b4faff").?);
     try std.testing.expect(parseHexColor("1e1e2e") == null);
@@ -199,26 +180,30 @@ test "parseZon defaults, overrides and validation" {
         \\    .pam_service = "swaylock",
         \\    .font = "monospace 12",
         \\    .theme = .{ .background = "#000000", .border = "#ff00ff" },
-        \\    .ui = .{ .show_logo = false, .padding_x = 3 },
+        \\    .ui = .{ .show_clock = false, .padding_x = 3, .panel_width = 60, .selector_width = 44 },
         \\    .background = .{ .image = "/tmp/bg.png", .scaling = .fit, .dim = 0.4 },
         \\    .time_format = "%H:%M:%S",
-        \\    .logo = .{ "ZW", "ZW" },
+        \\    .date_format = "%Y/%m/%d",
         \\}
     );
     try std.testing.expectEqualStrings("swaylock", full.pam_service);
     try std.testing.expectEqualStrings("monospace 12", full.font);
     try std.testing.expectEqualStrings("#000000", full.theme.background);
     try std.testing.expectEqualStrings("#ff00ff", full.theme.border);
-    try std.testing.expect(!full.ui.show_logo);
+    try std.testing.expect(!full.ui.show_clock);
     try std.testing.expectEqual(@as(i32, 3), full.ui.padding_x);
+    try std.testing.expectEqual(@as(i32, 60), full.ui.panel_width);
+    try std.testing.expectEqual(@as(i32, 44), full.ui.selector_width);
     try std.testing.expectEqual(Scaling.fit, full.background.scaling);
     try std.testing.expectEqual(@as(f64, 0.4), full.background.dim);
-    try std.testing.expectEqual(@as(usize, 2), full.logo.len);
+    try std.testing.expectEqualStrings("%H:%M:%S", full.time_format);
+    try std.testing.expectEqualStrings("%Y/%m/%d", full.date_format);
 
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .theme = .{ .background = \"red\" } }"));
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .pam_service = \"../evil\" }"));
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .background = .{ .dim = 1.5 } }"));
     try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .ui = .{ .padding_x = -1 } }"));
+    try std.testing.expectError(error.InvalidConfig, parseZon(gpa, arena, ".{ .ui = .{ .selector_width = -1 } }"));
 }
 
 test "parseScaling names" {

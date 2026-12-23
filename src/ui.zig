@@ -1,5 +1,5 @@
-//! Pure UI state, password editing, clock formatting, row model and preview states.
-//! No Wayland, Cairo/Pango or PAM dependencies so everything here is unit-tested.
+//! Pure UI state, password editing, action selector, clock formatting, row model
+//! and preview states. No Wayland, Cairo/Pango or PAM dependencies.
 
 const std = @import("std");
 const config = @import("config.zig");
@@ -8,18 +8,63 @@ pub const max_password_bytes = 255;
 
 pub const AuthState = enum { idle, checking, failed };
 
+pub const Action = enum { unlock, @"suspend", shutdown, logout, reboot };
+
+pub fn actionName(a: Action) []const u8 {
+    return switch (a) {
+        .unlock => "unlock",
+        .@"suspend" => "suspend",
+        .shutdown => "shutdown",
+        .logout => "logout",
+        .reboot => "reboot",
+    };
+}
+
+pub fn actionStatusText(a: Action) []const u8 {
+    return switch (a) {
+        .unlock => "",
+        .@"suspend" => "Suspending…",
+        .shutdown => "Shutting down…",
+        .logout => "Logging out…",
+        .reboot => "Rebooting…",
+    };
+}
+
+pub fn nextAction(a: Action) Action {
+    return switch (a) {
+        .unlock => .@"suspend",
+        .@"suspend" => .shutdown,
+        .shutdown => .logout,
+        .logout => .reboot,
+        .reboot => .unlock,
+    };
+}
+
+pub fn prevAction(a: Action) Action {
+    return switch (a) {
+        .unlock => .reboot,
+        .@"suspend" => .unlock,
+        .shutdown => .@"suspend",
+        .logout => .shutdown,
+        .reboot => .logout,
+    };
+}
+
 pub const KeyInput = struct {
     keysym: u32 = 0,
     text: []const u8 = "",
     ctrl: bool = false,
+    repeat: bool = false,
 };
 
-pub const KeyOutcome = enum { ignored, changed, submit };
+pub const KeyOutcome = enum { ignored, changed, submit, confirm_action };
 
 pub const keysym_backspace: u32 = 0xff08;
 pub const keysym_return: u32 = 0xff0d;
 pub const keysym_kp_enter: u32 = 0xff8d;
 pub const keysym_escape: u32 = 0xff1b;
+pub const keysym_left: u32 = 0xff51;
+pub const keysym_right: u32 = 0xff53;
 
 pub fn secureZero(buf: []u8) void {
     if (buf.len == 0) return;
@@ -43,8 +88,10 @@ pub const UiState = struct {
     attempts: u32 = 0,
     error_message: []const u8 = "",
     caps_lock: bool = false,
-    layout_name: []const u8 = "",
     input_disabled: bool = false,
+    action: Action = .unlock,
+    action_status: []const u8 = "",
+    action_status_error: bool = false,
 
     pub fn passwordText(self: *const UiState) []const u8 {
         return self.password[0..self.password_len];
@@ -95,14 +142,34 @@ pub const UiState = struct {
     pub fn handleKey(self: *UiState, key: KeyInput) KeyOutcome {
         if (self.input_disabled) return .ignored;
 
-        if (key.keysym == keysym_backspace) {
-            return if (self.backspace()) .changed else .ignored;
+        if (key.keysym == keysym_left) {
+            self.action = prevAction(self.action);
+            self.action_status = "";
+            self.action_status_error = false;
+            return .changed;
+        }
+        if (key.keysym == keysym_right) {
+            self.action = nextAction(self.action);
+            self.action_status = "";
+            self.action_status_error = false;
+            return .changed;
         }
         if (key.keysym == keysym_return or key.keysym == keysym_kp_enter) {
-            if (self.password_len == 0) return .ignored;
-            return .submit;
+            if (key.repeat) return .ignored;
+            if (self.action == .unlock) {
+                if (self.password_len == 0) return .ignored;
+                return .submit;
+            }
+            return .confirm_action;
         }
         if (key.keysym == keysym_escape) {
+            if (key.repeat) return .ignored;
+            if (self.action != .unlock) {
+                self.action = .unlock;
+                self.action_status = "";
+                self.action_status_error = false;
+                return .changed;
+            }
             const had_state = self.password_len > 0 or self.auth_state == .failed;
             if (!had_state) return .ignored;
             self.clearPassword();
@@ -111,6 +178,12 @@ pub const UiState = struct {
             return .changed;
         }
 
+        // Password editing only when the unlock action is selected.
+        if (self.action != .unlock) return .ignored;
+
+        if (key.keysym == keysym_backspace) {
+            return if (self.backspace()) .changed else .ignored;
+        }
         const ctrl_u = key.ctrl and (key.keysym == 'u' or key.keysym == 'U');
         const ctrl_w = key.ctrl and (key.keysym == 'w' or key.keysym == 'W');
         const ctrl_u_char = key.text.len == 1 and key.text[0] == 0x15;
@@ -126,7 +199,6 @@ pub const UiState = struct {
 
         if (key.ctrl) return .ignored;
         if (self.appendText(key.text)) {
-            self.error_message = "";
             return .changed;
         }
         return .ignored;
@@ -191,19 +263,16 @@ pub fn formatUserHost(buf: []u8, user: []const u8, host: []const u8) []const u8 
 
 // --- rows --------------------------------------------------------------------------
 
-pub const Align = enum { left, center, right };
-
-pub const RowKind = enum { logo, spacer, clock, date, user_host, field, status, caps, footer };
+pub const RowKind = enum { spacer, clock, date, action, login, password, status, footer };
 
 pub const Row = struct {
     kind: RowKind,
     text: []const u8 = "",
     right_text: []const u8 = "",
-    text_align: Align = .center,
 };
 
 pub const Rows = struct {
-    items: [48]Row = undefined,
+    items: [32]Row = undefined,
     len: usize = 0,
 
     pub fn slice(self: *const Rows) []const Row {
@@ -221,7 +290,7 @@ pub const Rows = struct {
 pub const RowTexts = struct {
     clock: []const u8 = "",
     date: []const u8 = "",
-    user_host: []const u8 = "",
+    login: []const u8 = "",
     layout: []const u8 = "",
 };
 
@@ -230,56 +299,47 @@ pub const RowTexts = struct {
 pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTexts, scratch: []u8) Rows {
     var rows: Rows = .{};
 
-    if (cfg.ui.show_logo and cfg.logo.len > 0) {
-        for (cfg.logo) |line| rows.push(.{ .kind = .logo, .text = line, .text_align = .center });
-        rows.push(.{ .kind = .spacer });
-    }
-
-    var had_clock_group = false;
+    rows.push(.{ .kind = .spacer });
     if (cfg.ui.show_clock and texts.clock.len > 0) {
-        rows.push(.{ .kind = .clock, .text = texts.clock, .text_align = .center });
-        had_clock_group = true;
+        rows.push(.{ .kind = .clock, .text = texts.clock });
     }
     if (cfg.ui.show_date and texts.date.len > 0) {
-        rows.push(.{ .kind = .date, .text = texts.date, .text_align = .center });
-        had_clock_group = true;
+        rows.push(.{ .kind = .date, .text = texts.date });
     }
-    if (had_clock_group) rows.push(.{ .kind = .spacer });
-
-    if (cfg.ui.show_user_host and texts.user_host.len > 0) {
-        rows.push(.{ .kind = .user_host, .text = texts.user_host, .text_align = .center });
-        rows.push(.{ .kind = .spacer });
+    rows.push(.{ .kind = .spacer });
+    rows.push(.{ .kind = .action, .text = actionName(state.action) });
+    rows.push(.{ .kind = .spacer });
+    if (cfg.ui.show_login and texts.login.len > 0) {
+        rows.push(.{ .kind = .login, .text = texts.login });
     }
+    rows.push(.{ .kind = .spacer });
+    // Password row is always reserved so the panel size stays stable across actions;
+    // the renderer only draws it while the unlock action is selected.
+    rows.push(.{ .kind = .password });
 
-    rows.push(.{ .kind = .field });
-
-    if (cfg.ui.show_error) {
-        if (state.auth_state == .checking) {
-            rows.push(.{ .kind = .status, .text = "Checking…", .text_align = .left });
-        } else if (state.auth_state == .failed) {
+    var status_text: []const u8 = "";
+    if (state.action == .unlock) {
+        if (cfg.ui.show_error and state.auth_state == .checking) {
+            status_text = "Checking…";
+        } else if (cfg.ui.show_error and state.auth_state == .failed) {
             const base = if (state.error_message.len > 0) state.error_message else "Authentication failed";
-            const text = if (cfg.ui.show_attempts and state.attempts > 0)
+            status_text = if (cfg.ui.show_attempts and state.attempts > 0)
                 std.mem.print(scratch, "{s} — attempt {d}", .{ base, state.attempts }) catch base
             else
                 base;
-            rows.push(.{ .kind = .status, .text = text, .text_align = .left });
+        } else if (cfg.ui.show_caps and state.caps_lock) {
+            status_text = "Caps Lock is on";
         }
+    } else if (state.action_status.len > 0) {
+        status_text = state.action_status;
     }
-
-    if (cfg.ui.show_caps and state.caps_lock) {
-        rows.push(.{ .kind = .caps, .text = "Caps Lock is on", .text_align = .left });
-    }
+    rows.push(.{ .kind = .status, .text = status_text });
 
     const hints_text = if (cfg.ui.show_hints) config.hint_text else "";
     const layout_text = if (cfg.ui.show_layout) texts.layout else "";
     if (hints_text.len > 0 or layout_text.len > 0) {
         rows.push(.{ .kind = .spacer });
-        rows.push(.{
-            .kind = .footer,
-            .text = hints_text,
-            .right_text = layout_text,
-            .text_align = .left,
-        });
+        rows.push(.{ .kind = .footer, .text = hints_text, .right_text = layout_text });
     }
 
     return rows;
@@ -287,21 +347,25 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
 
 // --- preview states ----------------------------------------------------------------
 
-pub const PreviewState = enum { idle, typing, checking, failed, caps, minimal };
+pub const PreviewState = enum { unlock, typing, checking, failed, caps, @"suspend", shutdown, logout, reboot, minimal };
 
 pub fn parsePreviewState(spec: []const u8) ?PreviewState {
-    if (std.mem.eql(u8, spec, "idle") or std.mem.eql(u8, spec, "default")) return .idle;
+    if (std.mem.eql(u8, spec, "idle") or std.mem.eql(u8, spec, "default") or std.mem.eql(u8, spec, "unlock")) return .unlock;
     if (std.mem.eql(u8, spec, "typing")) return .typing;
     if (std.mem.eql(u8, spec, "checking")) return .checking;
     if (std.mem.eql(u8, spec, "failed")) return .failed;
     if (std.mem.eql(u8, spec, "caps")) return .caps;
+    if (std.mem.eql(u8, spec, "suspend")) return .@"suspend";
+    if (std.mem.eql(u8, spec, "shutdown")) return .shutdown;
+    if (std.mem.eql(u8, spec, "logout")) return .logout;
+    if (std.mem.eql(u8, spec, "reboot")) return .reboot;
     if (std.mem.eql(u8, spec, "minimal")) return .minimal;
     return null;
 }
 
 pub fn applyPreviewState(state: *UiState, cfg: *config.Config, preview: PreviewState) void {
     switch (preview) {
-        .idle => {},
+        .unlock => {},
         .typing => {
             _ = state.appendText("s3cret-pass");
         },
@@ -317,11 +381,22 @@ pub fn applyPreviewState(state: *UiState, cfg: *config.Config, preview: PreviewS
         .caps => {
             state.caps_lock = true;
         },
+        .@"suspend" => {
+            state.action = .@"suspend";
+        },
+        .shutdown => {
+            state.action = .shutdown;
+        },
+        .logout => {
+            state.action = .logout;
+        },
+        .reboot => {
+            state.action = .reboot;
+        },
         .minimal => {
-            cfg.ui.show_logo = false;
             cfg.ui.show_clock = false;
             cfg.ui.show_date = false;
-            cfg.ui.show_user_host = false;
+            cfg.ui.show_login = false;
             cfg.ui.show_error = false;
             cfg.ui.show_attempts = false;
             cfg.ui.show_caps = false;
@@ -341,7 +416,6 @@ test "password editing: append, UTF-8 backspace, bullets and zeroing" {
     try std.testing.expectEqual(@as(usize, 3), s.password_len);
     try std.testing.expectEqual(@as(usize, 3), s.bulletCount());
 
-    // UTF-8 multi-byte character: "é" (0xC3 0xA9) counts as one bullet and is removed whole.
     try std.testing.expect(s.appendText("é"));
     try std.testing.expectEqual(@as(usize, 5), s.password_len);
     try std.testing.expectEqual(@as(usize, 4), s.bulletCount());
@@ -349,12 +423,10 @@ test "password editing: append, UTF-8 backspace, bullets and zeroing" {
     try std.testing.expectEqual(@as(usize, 3), s.password_len);
     try std.testing.expectEqualStrings("abc", s.passwordText());
 
-    // Control bytes and tabs are rejected.
     try std.testing.expect(!s.appendText("\x15"));
     try std.testing.expect(!s.appendText("\t"));
     try std.testing.expect(!s.appendText(""));
 
-    // Max length enforced.
     var full: UiState = .{};
     var buf: [300]u8 = @splat('x');
     try std.testing.expect(full.appendText(buf[0..max_password_bytes]));
@@ -365,7 +437,53 @@ test "password editing: append, UTF-8 backspace, bullets and zeroing" {
     for (s.password) |b| try std.testing.expectEqual(@as(u8, 0), b);
 }
 
-test "word delete and key handling" {
+test "action selector cycles and confirms non-unlock actions" {
+    var s: UiState = .{ .password_len = 0 };
+    _ = s.appendText("pw");
+
+    // Right: unlock -> suspend -> shutdown -> logout -> reboot -> unlock.
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_right }));
+    try std.testing.expectEqual(Action.@"suspend", s.action);
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_right }));
+    try std.testing.expectEqual(Action.shutdown, s.action);
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_right }));
+    try std.testing.expectEqual(Action.logout, s.action);
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_right }));
+    try std.testing.expectEqual(Action.reboot, s.action);
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_right }));
+    try std.testing.expectEqual(Action.unlock, s.action);
+
+    // Left wraps the other way.
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_left }));
+    try std.testing.expectEqual(Action.reboot, s.action);
+
+    // Enter on a non-unlock action confirms it, repeats are ignored.
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_return, .repeat = true }));
+    try std.testing.expectEqual(KeyOutcome.confirm_action, s.handleKey(.{ .keysym = keysym_return }));
+    s.action_status = "Rebooting…";
+    s.action_status_error = false;
+
+    // Password editing is ignored while a non-unlock action is selected.
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .text = "x" }));
+    try std.testing.expectEqualStrings("pw", s.passwordText());
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_backspace }));
+    try std.testing.expectEqualStrings("pw", s.passwordText());
+
+    // Esc switches back to unlock; second Esc clears the password.
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_escape }));
+    try std.testing.expectEqual(Action.unlock, s.action);
+    try std.testing.expectEqual(@as(usize, 0), s.action_status.len);
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_escape }));
+    try std.testing.expectEqual(@as(usize, 0), s.password_len);
+
+    // Unlock Enter submits only when non-empty; repeat ignored.
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_return }));
+    _ = s.appendText("secret");
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_return, .repeat = true }));
+    try std.testing.expectEqual(KeyOutcome.submit, s.handleKey(.{ .keysym = keysym_return }));
+}
+
+test "word delete and ctrl shortcuts" {
     var s: UiState = .{};
     _ = s.appendText("hello world");
     try std.testing.expect(s.deleteWord());
@@ -373,33 +491,40 @@ test "word delete and key handling" {
     try std.testing.expect(s.deleteWord());
     try std.testing.expectEqualStrings("", s.passwordText());
 
-    _ = s.appendText("pw");
-    try std.testing.expectEqual(KeyOutcome.submit, s.handleKey(.{ .keysym = keysym_return }));
-    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_escape }));
-    try std.testing.expectEqual(@as(usize, 0), s.password_len);
-
-    _ = s.appendText("ab");
-    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = 'u', .ctrl = true }));
-    try std.testing.expectEqual(@as(usize, 0), s.password_len);
-
     _ = s.appendText("one two");
     try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = 'w', .ctrl = true }));
     try std.testing.expectEqualStrings("one ", s.passwordText());
-
-    // Empty submit is ignored while idle.
-    s.clearPassword();
-    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_return }));
+    try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = 'u', .ctrl = true }));
+    try std.testing.expectEqual(@as(usize, 0), s.password_len);
 
     // Input disabled while checking.
     s.input_disabled = true;
-    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .text = "a" }));
     try std.testing.expectEqual(@as(usize, 0), s.password_len);
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .text = "a" }));
+    try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_right }));
+}
+
+test "action names, status text and wrap helpers" {
+    try std.testing.expectEqualStrings("unlock", actionName(.unlock));
+    try std.testing.expectEqualStrings("shutdown", actionName(.shutdown));
+    try std.testing.expectEqualStrings("Suspending…", actionStatusText(.@"suspend"));
+    try std.testing.expectEqualStrings("Shutting down…", actionStatusText(.shutdown));
+    try std.testing.expectEqualStrings("Logging out…", actionStatusText(.logout));
+    try std.testing.expectEqualStrings("Rebooting…", actionStatusText(.reboot));
+    try std.testing.expectEqualStrings("", actionStatusText(.unlock));
+    var a: Action = .unlock;
+    var n: usize = 0;
+    while (n < 5) : (n += 1) {
+        a = nextAction(a);
+        a = prevAction(a);
+    }
+    try std.testing.expectEqual(Action.unlock, a);
 }
 
 test "time formatting and tick scheduling" {
     var tm: Tm = std.mem.zeroes(Tm);
-    tm.tm_year = 126; // 2026
-    tm.tm_mon = 11; // December
+    tm.tm_year = 126;
+    tm.tm_mon = 11;
     tm.tm_mday = 23;
     tm.tm_hour = 14;
     tm.tm_min = 32;
@@ -409,7 +534,6 @@ test "time formatting and tick scheduling" {
     try std.testing.expectEqualStrings("2026-12-23 14:32:05", formatTm(&buf, "%Y-%m-%d %H:%M:%S", &tm));
     try std.testing.expectEqualStrings("2026-12-23", formatTm(&buf, "%Y-%m-%d", &tm));
 
-    // formatDateTime uses localtime; only check it produces a plausible non-empty string.
     const s = formatDateTime(&buf, "%Y-%m-%d %H:%M", 1797460341000);
     try std.testing.expect(s.len >= 16);
 
@@ -420,72 +544,65 @@ test "time formatting and tick scheduling" {
     try std.testing.expectEqualStrings("acrae@nixos", formatUserHost(&buf, "acrae", "nixos"));
 }
 
-test "rows respect toggles and status states" {
+test "rows follow the mockup layout and toggles" {
     var cfg: config.Config = .{};
     var s: UiState = .{};
     var scratch: [128]u8 = undefined;
     const texts: RowTexts = .{
-        .clock = "14:32",
-        .date = "Tue 23/12",
-        .user_host = "acrae@nixos",
+        .clock = "20:56",
+        .date = "2026-12-23",
+        .login = "acrae@nixos",
         .layout = "English (US)",
     };
 
     const idle_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    var has_logo = false;
-    var has_clock = false;
-    var has_date = false;
-    var has_user = false;
-    var has_field = false;
-    var has_footer = false;
-    for (idle_rows) |row| {
-        switch (row.kind) {
-            .logo => has_logo = true,
-            .clock => has_clock = true,
-            .date => has_date = true,
-            .user_host => has_user = true,
-            .field => has_field = true,
-            .footer => has_footer = true,
-            else => {},
-        }
-    }
-    try std.testing.expect(has_logo and has_clock and has_date and has_user and has_field and has_footer);
-    try std.testing.expectEqualStrings("English (US)", idle_rows[idle_rows.len - 1].right_text);
+    const expected = [_]RowKind{ .spacer, .clock, .date, .spacer, .action, .spacer, .login, .spacer, .password, .status, .spacer, .footer };
+    try std.testing.expectEqual(expected.len, idle_rows.len);
+    for (expected, idle_rows) |want, row| try std.testing.expectEqual(want, row.kind);
+    try std.testing.expectEqualStrings("unlock", idle_rows[4].text);
+    try std.testing.expectEqualStrings("acrae@nixos", idle_rows[6].text);
+    try std.testing.expectEqualStrings("", idle_rows[9].text);
+    try std.testing.expectEqualStrings(config.hint_text, idle_rows[11].text);
+    try std.testing.expectEqualStrings("English (US)", idle_rows[11].right_text);
 
+    // Action views keep the same rows; only the action label/status change.
+    s.action = .@"suspend";
+    s.action_status = "Suspending…";
+    const suspend_rows = buildRows(&cfg, &s, texts, &scratch).slice();
+    try std.testing.expectEqual(expected.len, suspend_rows.len);
+    try std.testing.expectEqualStrings("suspend", suspend_rows[4].text);
+    try std.testing.expectEqualStrings("Suspending…", suspend_rows[9].text);
+    try std.testing.expectEqual(RowKind.password, suspend_rows[8].kind);
+
+    // Caps warning in status row.
+    s.action = .unlock;
+    s.action_status = "";
+    s.caps_lock = true;
+    const caps_rows = buildRows(&cfg, &s, texts, &scratch).slice();
+    try std.testing.expectEqualStrings("Caps Lock is on", caps_rows[9].text);
+
+    // Failed auth status.
+    s.caps_lock = false;
     s.auth_state = .failed;
     s.attempts = 2;
     s.error_message = "Authentication failed";
     const failed_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    var status_text: []const u8 = "";
-    for (failed_rows) |row| {
-        if (row.kind == .status) status_text = row.text;
-    }
-    try std.testing.expectEqualStrings("Authentication failed — attempt 2", status_text);
+    try std.testing.expectEqualStrings("Authentication failed — attempt 2", failed_rows[9].text);
 
-    s.clearPassword();
     s.auth_state = .checking;
-    s.caps_lock = true;
     const checking_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    var checking_text: []const u8 = "";
-    var caps = false;
-    for (checking_rows) |row| {
-        if (row.kind == .status) checking_text = row.text;
-        if (row.kind == .caps) caps = true;
-    }
-    try std.testing.expectEqualStrings("Checking…", checking_text);
-    try std.testing.expect(caps);
+    try std.testing.expectEqualStrings("Checking…", checking_rows[9].text);
 
-    cfg.ui.show_logo = false;
-    cfg.ui.show_hints = false;
-    cfg.ui.show_layout = false;
-    cfg.ui.show_clock = false;
-    cfg.ui.show_date = false;
-    cfg.ui.show_user_host = false;
-    cfg.ui.show_error = false;
-    cfg.ui.show_caps = false;
-    const minimal_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqual(@as(usize, 1), minimal_rows.len);
-    try std.testing.expectEqual(RowKind.field, minimal_rows[0].kind);
+    // Minimal config hides the extras and the footer.
+    var min_cfg: config.Config = .{};
+    var min_state: UiState = .{};
+    applyPreviewState(&min_state, &min_cfg, .minimal);
+    const min_rows = buildRows(&min_cfg, &min_state, texts, &scratch).slice();
+    var has_footer = false;
+    for (min_rows) |row| {
+        if (row.kind == .footer) has_footer = true;
+    }
+    try std.testing.expect(!has_footer);
 }
 
 test "preview states" {
@@ -498,11 +615,18 @@ test "preview states" {
     var cfg2: config.Config = .{};
     var s2: UiState = .{};
     applyPreviewState(&s2, &cfg2, .minimal);
-    try std.testing.expect(!cfg2.ui.show_logo);
     try std.testing.expect(!cfg2.ui.show_clock);
     try std.testing.expect(!cfg2.ui.show_hints);
 
+    var cfg3: config.Config = .{};
+    var s3: UiState = .{};
+    applyPreviewState(&s3, &cfg3, .shutdown);
+    try std.testing.expectEqual(Action.shutdown, s3.action);
+    try std.testing.expectEqualStrings("", s3.action_status);
+
     try std.testing.expectEqual(PreviewState.failed, parsePreviewState("failed").?);
-    try std.testing.expectEqual(PreviewState.idle, parsePreviewState("default").?);
+    try std.testing.expectEqual(PreviewState.unlock, parsePreviewState("idle").?);
+    try std.testing.expectEqual(PreviewState.unlock, parsePreviewState("unlock").?);
+    try std.testing.expectEqual(PreviewState.logout, parsePreviewState("logout").?);
     try std.testing.expect(parsePreviewState("bogus") == null);
 }
