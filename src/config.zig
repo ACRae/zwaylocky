@@ -26,10 +26,10 @@ pub const UiConfig = struct {
     show_caps: bool = true,
     show_hints: bool = true,
     show_layout: bool = true,
-    padding_x: i32 = 3,
+    padding_x: i32 = 2,
     padding_y: i32 = 1,
     /// Desired total panel width in monospace cells (0 = auto).
-    panel_width: i32 = 69,
+    panel_width: i32 = 55,
     /// Width of the `< action >` selector row in cells (0 = full content width).
     selector_width: i32 = 50,
 };
@@ -152,7 +152,7 @@ test "default config values" {
     try std.testing.expectEqualStrings("%Y-%m-%d", cfg.date_format);
     try std.testing.expect(cfg.ui.show_clock);
     try std.testing.expect(cfg.ui.show_layout);
-    try std.testing.expectEqual(@as(i32, 69), cfg.ui.panel_width);
+    try std.testing.expectEqual(@as(i32, 55), cfg.ui.panel_width);
     try std.testing.expectEqual(@as(i32, 50), cfg.ui.selector_width);
     try std.testing.expect(validate(&cfg));
 }

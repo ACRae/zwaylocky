@@ -263,7 +263,7 @@ pub fn formatUserHost(buf: []u8, user: []const u8, host: []const u8) []const u8 
 
 // --- rows --------------------------------------------------------------------------
 
-pub const RowKind = enum { spacer, clock, date, action, login, password, status, footer };
+pub const RowKind = enum { spacer, gap, clock, date, action, login, password, status, footer };
 
 pub const Row = struct {
     kind: RowKind,
@@ -299,20 +299,19 @@ pub const RowTexts = struct {
 pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTexts, scratch: []u8) Rows {
     var rows: Rows = .{};
 
-    rows.push(.{ .kind = .spacer });
     if (cfg.ui.show_clock and texts.clock.len > 0) {
         rows.push(.{ .kind = .clock, .text = texts.clock });
     }
     if (cfg.ui.show_date and texts.date.len > 0) {
         rows.push(.{ .kind = .date, .text = texts.date });
     }
-    rows.push(.{ .kind = .spacer });
+    rows.push(.{ .kind = .gap });
     rows.push(.{ .kind = .action, .text = actionName(state.action) });
-    rows.push(.{ .kind = .spacer });
+    rows.push(.{ .kind = .gap });
     if (cfg.ui.show_login and texts.login.len > 0) {
         rows.push(.{ .kind = .login, .text = texts.login });
     }
-    rows.push(.{ .kind = .spacer });
+    rows.push(.{ .kind = .gap });
     // Password row is always reserved so the panel size stays stable across actions;
     // the renderer only draws it while the unlock action is selected.
     rows.push(.{ .kind = .password });
@@ -338,7 +337,7 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
     const hints_text = if (cfg.ui.show_hints) config.hint_text else "";
     const layout_text = if (cfg.ui.show_layout) texts.layout else "";
     if (hints_text.len > 0 or layout_text.len > 0) {
-        rows.push(.{ .kind = .spacer });
+        rows.push(.{ .kind = .gap });
         rows.push(.{ .kind = .footer, .text = hints_text, .right_text = layout_text });
     }
 
@@ -556,30 +555,30 @@ test "rows follow the mockup layout and toggles" {
     };
 
     const idle_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    const expected = [_]RowKind{ .spacer, .clock, .date, .spacer, .action, .spacer, .login, .spacer, .password, .status, .spacer, .footer };
+    const expected = [_]RowKind{ .clock, .date, .gap, .action, .gap, .login, .gap, .password, .status, .gap, .footer };
     try std.testing.expectEqual(expected.len, idle_rows.len);
     for (expected, idle_rows) |want, row| try std.testing.expectEqual(want, row.kind);
-    try std.testing.expectEqualStrings("unlock", idle_rows[4].text);
-    try std.testing.expectEqualStrings("acrae@nixos", idle_rows[6].text);
-    try std.testing.expectEqualStrings("", idle_rows[9].text);
-    try std.testing.expectEqualStrings(config.hint_text, idle_rows[11].text);
-    try std.testing.expectEqualStrings("English (US)", idle_rows[11].right_text);
+    try std.testing.expectEqualStrings("unlock", idle_rows[3].text);
+    try std.testing.expectEqualStrings("acrae@nixos", idle_rows[5].text);
+    try std.testing.expectEqualStrings("", idle_rows[8].text);
+    try std.testing.expectEqualStrings(config.hint_text, idle_rows[10].text);
+    try std.testing.expectEqualStrings("English (US)", idle_rows[10].right_text);
 
     // Action views keep the same rows; only the action label/status change.
     s.action = .@"suspend";
     s.action_status = "Suspending…";
     const suspend_rows = buildRows(&cfg, &s, texts, &scratch).slice();
     try std.testing.expectEqual(expected.len, suspend_rows.len);
-    try std.testing.expectEqualStrings("suspend", suspend_rows[4].text);
-    try std.testing.expectEqualStrings("Suspending…", suspend_rows[9].text);
-    try std.testing.expectEqual(RowKind.password, suspend_rows[8].kind);
+    try std.testing.expectEqualStrings("suspend", suspend_rows[3].text);
+    try std.testing.expectEqualStrings("Suspending…", suspend_rows[8].text);
+    try std.testing.expectEqual(RowKind.password, suspend_rows[7].kind);
 
     // Caps warning in status row.
     s.action = .unlock;
     s.action_status = "";
     s.caps_lock = true;
     const caps_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Caps Lock is on", caps_rows[9].text);
+    try std.testing.expectEqualStrings("Caps Lock is on", caps_rows[8].text);
 
     // Failed auth status.
     s.caps_lock = false;
@@ -587,11 +586,11 @@ test "rows follow the mockup layout and toggles" {
     s.attempts = 2;
     s.error_message = "Authentication failed";
     const failed_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Authentication failed — attempt 2", failed_rows[9].text);
+    try std.testing.expectEqualStrings("Authentication failed — attempt 2", failed_rows[8].text);
 
     s.auth_state = .checking;
     const checking_rows = buildRows(&cfg, &s, texts, &scratch).slice();
-    try std.testing.expectEqualStrings("Checking…", checking_rows[9].text);
+    try std.testing.expectEqualStrings("Checking…", checking_rows[8].text);
 
     // Minimal config hides the extras and the footer.
     var min_cfg: config.Config = .{};

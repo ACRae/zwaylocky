@@ -159,13 +159,19 @@ fn clockBlockCols(text: []const u8) ?i32 {
 
 fn clockBlockPx(canvas: *const Canvas, content_w: i32, cols: i32) i32 {
     if (cols <= 0) return 2;
-    const desired = @max(2, @divTrunc(canvas.cell_w * 3 + 1, 2));
+    // 1.25x cell width (20% smaller than the previous 1.5x block clock).
+    const desired = @max(2, @divTrunc(canvas.cell_w * 5, 4));
     const max_fit = @divTrunc(content_w, cols);
     return @max(2, @min(desired, max_fit));
 }
 
 fn clockGap(canvas: *const Canvas) i32 {
-    return @max(2 * canvas.scale, @divTrunc(canvas.line_h, 3));
+    // Clear separation between the big clock and the date.
+    return canvas.line_h;
+}
+
+fn smallGap(canvas: *const Canvas) i32 {
+    return @max(2 * canvas.scale, @divTrunc(canvas.line_h * 2, 5));
 }
 
 fn drawClockGlyph(canvas: *Canvas, g: ClockGlyph, x: i32, y: i32, block: i32, color: Rgb) void {
@@ -423,6 +429,7 @@ const Layout = struct {
 fn rowHeight(canvas: *Canvas, row: ui.Row) i32 {
     return switch (row.kind) {
         .clock => canvas.big_line_h,
+        .gap => smallGap(canvas),
         else => canvas.line_h,
     };
 }
@@ -434,7 +441,7 @@ fn fieldLabelPrefix() []const u8 {
 fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState) RowMetric {
     const h = rowHeight(canvas, row);
     switch (row.kind) {
-        .spacer => return .{ .width = 0, .height = h },
+        .spacer, .gap => return .{ .width = 0, .height = h },
         .clock => return .{ .width = canvas.measure(.big, row.text).width, .height = h },
         .action => {
             const arrow_w = canvas.measure(.base, "<").width;
@@ -457,7 +464,7 @@ fn measureRow(canvas: *Canvas, row: ui.Row, state: *const ui.UiState) RowMetric 
         .footer => {
             const left = canvas.measure(.base, row.text).width;
             const right = canvas.measure(.base, row.right_text).width;
-            const gap = if (left > 0 and right > 0) 2 * canvas.cell_w else 0;
+            const gap = if (left > 0 and right > 0) canvas.cell_w else 0;
             return .{ .width = left + gap + right, .height = h };
         },
         else => return .{ .width = canvas.measure(.base, row.text).width, .height = h },
@@ -623,7 +630,7 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
             rowHeight(canvas, row);
         const m = measureRow(canvas, row, state);
         switch (row.kind) {
-            .spacer => {},
+            .spacer, .gap => {},
             .clock => {
                 if (l.clock_block > 0 and l.clock_cols > 0) {
                     const block = l.clock_block;

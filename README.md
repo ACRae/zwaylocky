@@ -123,9 +123,9 @@ override it. Defaults are baked in, so the file is optional:
         .show_caps = true,
         .show_hints = true,
         .show_layout = true,
-        .padding_x = 3,      // cells
+        .padding_x = 2,      // cells
         .padding_y = 1,      // lines
-        .panel_width = 69,   // desired total panel width in cells; 0 = auto
+        .panel_width = 55,   // desired total panel width in cells; 0 = auto
         .selector_width = 50, // < action > row width in cells; 0 = content width
     },
 }
