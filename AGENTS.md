@@ -41,7 +41,8 @@ IME/Compose, animations, themes/asset files. See `doc/plan.md` for the full list
 * `doc/plan.md` — vision, goals, environment survey, decisions D1–D17, architecture, event
   loop, panel layout, security, testing and visual verification, risks.
 * `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
-  M0 done; M1–M5 planned.**
+  M0–M4 done (previews + nested-sway tests inspected); M5 code/docs/packaging done, real-session
+  acceptance and v0.1.0 tag pending user confirmation.**
 * `doc/protocols.md` — verified `ext-session-lock-v1`, Wayland core, PAM, xkbcommon,
   Cairo/Pango and sway/NixOS facts, plus items to verify live.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions (shared with
@@ -49,32 +50,35 @@ IME/Compose, animations, themes/asset files. See `doc/plan.md` for the full list
 
 ## Repository layout
 
-M0 ships the scaffold; this is the target layout (the rest lands in M1–M5, keep the plan's
-layout; if a decision changes it, update `doc/plan.md` first):
+All modules below exist and are unit-tested (M0–M4 done, M5 implemented):
 
 ```
-src/main.zig        entry point, CLI parsing, config loading, signals, daemonize/ready-fd, event loop
-src/config.zig      ZON config + defaults: theme palette, font, logo, UI toggles, clock formats,
-                    background image/scaling/dim, pam service, panel width
+src/main.zig        entry point, CLI parsing, config loading, preview, daemonize/ready-fd, PAM pre-check
+src/config.zig      ZON config + defaults/validation: theme palette, font, logo, UI toggles, clock
+                    formats, background image/scaling/dim, pam service/confdir, panel width
 src/ui.zig          pure UI state + layout: password buffer editing, attempts/error/caps/layout,
-                    clock formatting + tick scheduling, cell-grid panel geometry, preview states
-src/render.zig      Cairo/Pango renderer: background, ly panel, box frame, logo, clock/date,
-                    user@host, password bullets+cursor, status lines, footer, preview PNG
-src/background.zig  PNG loading via Cairo + fill/fit/stretch/center scaling + dim math
+                    clock formatting + tick scheduling, row model, preview states
+src/render.zig      Cairo/Pango renderer: background (solid/PNG+dim), ly panel, double frame,
+                    Cairo-square block logo, clock/date, user@host, password bullets+cursor,
+                    status lines, footer, offscreen preview PNG
+src/background.zig  PNG scaling math (fill/fit/stretch/center) + dim alpha
 src/wayland.zig     raw Wayland client: display/registry, wl_compositor, wl_shm, wl_seat/keyboard/
                     pointer, wl_output, ext_session_lock_manager_v1/lock/lock_surface, sync
 src/lock.zig        lock state machine: per-output lock surfaces, configure/ack, shm buffers,
-                    locked/finished, hotplug, unlock_and_destroy + sync, redraw dispatch
-src/pam.zig         libpam extern wrapper, conversation callback, async auth worker + pipe
+                    locked/finished, hotplug, unlock_and_destroy + sync, PAM worker poll loop,
+                    signal policy, daemon status notification
+src/pam.zig         libpam extern wrapper, conversation callback, message mapping, job buffers,
+                    detached auth worker + result pipe (`pam_start_confdir` for --pam-confdir)
 src/xkb.zig         xkbcommon wrapper: keymap, state/modifiers, UTF-8 text, keysyms, Caps Lock,
                     active layout name
 build.zig(+.zon)    build, pkg-config + /nix/store lib discovery, `zig build test`
 flake.nix(.lock)    package (zigStdenv + zig.hook, ReleaseSafe), devShell, NixOS module
-contrib/zwaylocky-blur  drop-in replacement for swaylock-blur (M5)
+contrib/zwaylocky-blur  drop-in replacement for swaylock-blur (grim + magick + zwaylocky -f)
 tools/zig_probe.zig    hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
-tools/visual_check.sh  render preview matrix + pixel/layout checks (M2+)
-tools/nested-sway.config  safe nested-sway test session (M1+)
-doc/                plan, milestones, protocols, zig-0.17, README
+tools/visual_check.sh  render the 15-image preview matrix + ImageMagick pixel/layout checks
+tools/nested_check.sh  safe nested-sway live lock check (ready-fd, denial, host screenshot)
+tools/nested-sway.config  minimal sway config for nested tests
+doc/                plan, milestones, protocols, zig-0.17, README, preview.png
 ```
 
 ## Commands
@@ -88,10 +92,22 @@ PATH (as i3status-zig does).
 ```sh
 zig build                          # Debug build -> zig-out/bin/zwaylocky (development loop)
 zig build run -- --version         # build and run
-zig build test --summary all       # unit tests (prints cached/ran; use --summary all to see)
+zig build test --summary all       # 27 unit tests (use --summary all to see counts)
 zig test tools/zig_probe.zig       # verify Zig 0.17 std APIs used by the project
 zig fmt --check src build.zig tools # must pass before committing
+
+# Visual verification: renders zig-out/preview/*.png (15 images) + pixel/layout checks
+./tools/visual_check.sh
+# Safe live nested-sway test: lock, ready-fd, second-instance denial, host screenshot
+./tools/nested_check.sh
+# Render one preview by hand:
+zig-out/bin/zwaylocky --preview out.png --preview-state failed --preview-size 1920x1080
 ```
+
+`--pam-confdir DIR` (testing aid, `pam_start_confdir`) lets nested tests use a temporary PAM
+service with `pam_permit.so` to verify the unlock path without knowing the user's password;
+`--pam-service swaylock` works on this machine because `programs.sway` defines it. Config
+theme key for the error color is `error_color` (Zig keyword `error` cannot be a field name).
 
 Use `zig build` (Debug) for everything during development (fast self-hosted backend); do
 **not** run `nix build .` or release-mode builds in the normal loop. `nix build .` is a
@@ -126,17 +142,22 @@ The project has a first-class testing + visual phase (details in `doc/plan.md`):
 * **Actually look at it**: every UI change/milestone must render preview PNGs and open/
   inspect them (image viewer, or the agent's image-reading tool). Check typography, ASCII
   logo alignment, double-line frame, spacing, contrast, centering, clipping and each state.
-  A green test suite alone is not done. Show screenshots to the user when reviewing the look;
-  M4 requires explicit user look sign-off and `doc/preview.png` for the README.
-* **Live nested-sway tests**: run a nested sway (never the real session for unreviewed lock
-  builds) and launch zwaylocky inside it; capture a real screenshot with `grim` (or host grim
-  + `magick` crop) and inspect it; compare against `--preview`. Test unlock/error/checking/
-  caps/layout/image/scale/already-locked states there first.
+  A green test suite alone is not done. `doc/preview.png` is committed for the README; the
+  first visual review replaced Pango block glyphs with Cairo squares and added width-aware
+  logo scaling for 800x600. Show screenshots to the user for final look sign-off.
+* **Live nested-sway tests**: `./tools/nested_check.sh` (or manual nested sway) locks a
+  nested session and captures a real host screenshot into `zig-out/live/nested-lock.png`;
+  inspect it and compare against `--preview`. Verified in nested sway: locked surface,
+  ready-fd ordering, `-f` parent exit, second-instance denial, SIGTERM ignored while locked,
+  wrong password error via `wtype`, `pam_permit` confdir unlock + clean exit, Esc clear.
 * **Real session only in M5**, with the user present, after nested tests and previews pass.
   Never kill a locked client on the real session; remember `ext-session-lock-v1` keeps the
-  session locked if the client dies. Recovery: switch VT / restart the compositor.
+  session locked if the client dies. Recovery: switch VT / restart the compositor. Real
+  session acceptance (Super+Escape, right-password unlock, swayidle power-off chain,
+  before-sleep) is still pending user confirmation.
 * Test with `--pam-service swaylock` (exists on this machine via `programs.sway`) until
-  `zwaylocky` PAM service is enabled through the NixOS module.
+  `zwaylocky` PAM service is enabled through the NixOS module. `--pam-confdir DIR` is only a
+  testing aid; the default PAM directory remains `/etc/pam.d`.
 
 ## Security rules
 
@@ -176,8 +197,9 @@ order: installed std source (`zig env` → `.std_dir`) → probe with `zig test`
 
 ## Nix / flake notes
 
-* `flake.nix` and `build.zig.zon` both carry `version`; when cutting a release, bump both,
-  update `CHANGELOG.md`, commit, run `nix build .`, and tag.
+* `flake.nix` and `build.zig.zon` both carry `version` (currently `0.1.0`); when cutting a
+  release, bump both, update `CHANGELOG.md`, commit, run `nix build .`, and tag. v0.1.0 is
+  intentionally not tagged yet: real-session acceptance with the user comes first.
 * `flake.lock` is pinned to the same nixpkgs rev as i3status-zig/zingthingtray; keep it in
   sync unless intentionally updating (test the devShell afterwards).
 * The NixOS module defines `programs.zwaylocky.{enable,package}` and

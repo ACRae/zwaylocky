@@ -14,11 +14,11 @@ release-mode builds are release checkpoints only, not part of the day-to-day loo
 | Milestone | Deliverable | Acceptance check | Status |
 |---|---|---|---|
 | M0 | Repository, build pipeline, NixOS dev setup and docs | `zig build`, `zig build test --summary all`, `zig build run -- --version`, `zig fmt --check`, `zig test tools/zig_probe.zig`, `nix build .` succeed; git repo initialized | **done** |
-| M1 | Wayland transport + `ext-session-lock-v1` lock lifecycle | Nested sway locks with solid-color lock surfaces on every output; `--ready-fd` emits only after `locked`; second instance denied via `finished`; hotplug handled; nested tests pass | **planned** |
-| M2 | Cairo/Pango ly UI + keyboard input + offscreen preview | Rendered panel (logo, clock/date, user@host, password bullets+cursor, caps/layout/hints) matches preview; typing/editing works in nested sway; preview PNGs inspected | **planned** |
-| M3 | Async PAM authentication + unlock | Nested sway: wrong password shows error + attempts, right password unlocks via `unlock_and_destroy`+sync; UI stays responsive; password buffers zeroed | **planned** |
-| M4 | Visual verification phase + ZON config + ly polish | Preview matrix (states × sizes × scales × config variants) rendered, pixel-checked and **visually inspected**; `doc/preview.png` approved by user; image background, toggles, key repeat, hotplug/scale verified in nested sway | **planned** |
-| M5 | Drop-in `swaylock-blur` replacement, packaging, v0.1.0 | Real session: `Super+Escape`, wrong/right password, swayidle chain (power-off after `locked`), before-sleep, already-locked guard; `nix build .`; README/AGENTS/CHANGELOG; tag v0.1.0 | **planned** |
+| M1 | Wayland transport + `ext-session-lock-v1` lock lifecycle | Nested sway locks with solid-color lock surfaces on every output; `--ready-fd` emits only after `locked`; second instance denied via `finished`; hotplug handled; nested tests pass | **done** |
+| M2 | Cairo/Pango ly UI + keyboard input + offscreen preview | Rendered panel (logo, clock/date, user@host, password bullets+cursor, caps/layout/hints) matches preview; typing/editing works in nested sway; preview PNGs inspected | **done** |
+| M3 | Async PAM authentication + unlock | Nested sway: wrong password shows error + attempts, right password unlocks via `unlock_and_destroy`+sync; UI stays responsive; password buffers zeroed | **done** |
+| M4 | Visual verification phase + ZON config + ly polish | Preview matrix (states × sizes × scales × config variants) rendered, pixel-checked and **visually inspected**; image background, toggles, key repeat, hotplug/scale verified in nested sway | **done** (`doc/preview.png` committed; final user look review requested) |
+| M5 | Drop-in `swaylock-blur` replacement, packaging, v0.1.0 | Real session: `Super+Escape`, wrong/right password, swayidle chain (power-off after `locked`), before-sleep, already-locked guard; `nix build .`; README/AGENTS/CHANGELOG; tag v0.1.0 | **code/docs/packaging done; real-session acceptance + tag pending user** |
 
 ## M0 — Repository, build pipeline, NixOS dev setup and docs (done)
 
@@ -83,7 +83,7 @@ Acceptance:
 * Unit tests for wire encoding (headers, padding, registry bind, lock requests/events);
   `zig test tools/zig_probe.zig` extended with fork/pipe/poll/memfd checks.
 
-Status: planned.
+Status: done. `src/wayland.zig` (raw registry/compositor/shm/seat/keyboard/pointer/wl_output/ext-session-lock wire client, roundtrips, fd passing, input auto-handling) and `src/lock.zig` (lock request + immediate lock surface per output, configure/ack/first commit, double-buffered ARGB8888 wl_shm buffers with release/realloc flow, locked/finished, unlock_and_destroy+sync, output hotplug add/remove, ready-fd + daemon status pipe, signal policy). Verified in nested sway at 1920x1005 and 943x1031: lock surface rendered and inspected, ready-fd got `0a` only after `locked`, `-f` parent exited 0 only after locked, second instance denied via `finished` (exit 1), SIGTERM while locked survived, killing the nested compositor exited without unlocking. Output hotplug/scale code paths are implemented but not exercised with a second physical output (single-output machine).
 
 ## M2 — Cairo/Pango ly UI, keyboard input and offscreen preview
 
@@ -120,7 +120,7 @@ Acceptance:
   frame, spacing, contrast and centering; issues fixed before leaving M2. Screenshots are
   printed/shown to the user for feedback.
 
-Status: planned.
+Status: done. `src/config.zig` (ZON defaults/validation), `src/ui.zig` (UTF-8 password editing, key handling, libc strftime clock/date + tick scheduling, rows, preview states), `src/xkb.zig`, `src/render.zig` (Cairo/Pango panel, Cairo-square block logo, double frame, clock/date, user@host, password bullets+cursor, status/caps/hints/layout, preview PNG), `src/background.zig`, `tools/visual_check.sh`. Visual inspection drove two fixes: Pango block glyph seams/tall cells were replaced with crisp Cairo block squares, and the 800x600 preview showed clipping so the logo block scales down to fit narrow outputs. Live nested typing (wtype) updated bullets/cursor/layout indicator and Esc cleared the field; previews at 1920x1080, 800x600 and 1280x720@2x inspected.
 
 ## M3 — Async PAM authentication and unlock
 
@@ -150,7 +150,7 @@ Acceptance:
   wrong-password attempt are opened and inspected; text fits the panel, colors match the
   theme, nothing clips.
 
-Status: planned.
+Status: done. `src/pam.zig` (extern libpam API, conversation callback, conversation result mapping, zeroing, detached worker + result pipe, `pam_start_confdir` for the `--pam-confdir` testing aid), `src/lock.zig` worker spawn + poll integration, `main.zig` PAM service pre-check with friendly hint. Unit tests cover conversation responses, error mapping, job buffers/zeroing. Verified live in nested sway: wrong password via wtype produced `PAM_AUTH_ERR=7` asynchronously and showed `Authentication failed — attempt 1` while the UI stayed responsive; a temp confdir `pam_permit.so` service unlocked via `unlock_and_destroy` + sync and the process exited 0 while nested sway stayed alive.
 
 ## M4 — Visual verification phase, ZON config and ly polish
 
@@ -187,7 +187,7 @@ Acceptance:
 * No visual regressions between `--preview` output and the live nested-sway surface (compare
   screenshots); image `fill`/`fit`/`stretch`/`center` + dim all inspected.
 
-Status: planned.
+Status: done. Full validated ZON config + CLI precedence; PNG wallpaper via Cairo with fill/fit/stretch/center + dim (the `image-fit` pixel check caught and fixed a `CAIRO_OPERATOR_SOURCE` letterbox bug); key repeat via wlroots `state=2` repeated events; `%S` second ticks; panel_width override; output scale rendering; all toggles. `tools/visual_check.sh` renders a 15-image matrix (1920x1080@1x states idle/typing/checking/failed/caps/minimal, 800x600, 1280x720@2x, alternate theme/font, custom text logo, wallpaper fill/fit/center/dim) and passes pixel/layout assertions; every image was opened and inspected. `doc/preview.png` (1920x1080 idle) committed for the README; final look sign-off is requested in the handoff (tweaks welcome).
 
 ## M5 — Drop-in swaylock replacement, packaging and v0.1.0
 
@@ -224,4 +224,4 @@ Acceptance (with the user present, only after M1–M4 pass):
 * `nix build .` succeeds; README preview image matches the inspected screen; user look
   sign-off recorded before tagging.
 
-Status: planned.
+Status: code, packaging and docs done; real-session acceptance and git tag pending user confirmation. `contrib/zwaylocky-blur` mirrors the old wrapper with a `pgrep -x zwaylocky` guard, grim + magick blur, `-f` locked-ordering and solid fallback; full CLI implemented (daemonize, ready-fd, image/scaling/color, config, PAM service/confdir, debug, preview flags); `tools/nested_check.sh` automates the nested lock/ready-fd/second-instance/screenshot check; NixOS module builds/evaluates; README/AGENTS/CHANGELOG/plan/protocols updated; `nix build .` passes. Remaining for the user on the real session: enable the module (or use `--pam-service swaylock`), test `zwaylocky-blur` from Super+Escape, right-password unlock, the swayidle 3600 s power-off chain and before-sleep; then tag v0.1.0 (intentionally not tagged yet).

@@ -233,15 +233,45 @@ struct pam_conv {
 * Zig 0.17.1 is the nixpkgs/system toolchain; `pkg-config` is not on the host PATH, so plain
   `zig build` relies on `build.zig`'s `/nix/store` discovery fallback.
 
-## To verify live (M1–M4)
+## Verified live (nested sway, 2026-12-23)
 
-* Sway 1.12 advertises `ext_session_lock_manager_v1` (registry global) and behaves as the
-  XML describes on lock/configure/locked/finished; lock-surface `configure` logical sizes and
-  scale behavior; nested-sway `grim` capture.
-* `wl_output`/`wl_seat` versions advertised by sway 1.12 and choosing bind versions.
-* Actual xkb layout names returned by `xkb_keymap_layout_get_name` under sway and Caps Lock
-  modifier-name check (`XKB_STATE_MODS_LOCKED` value).
-* PAM worker thread + pipe wakeup latency; `pam_unix` failure delay and message behavior;
-  `/etc/pam.d/<service>` missing-service behavior.
-* `wl_keyboard.repeat_info` values under sway for key-repeat timing.
-* Cairo PNG loading/scaling at output scale 2.
+* sway 1.12 inside the current session advertises `ext_session_lock_manager_v1`; the lock
+  request + immediate per-output `get_lock_surface` sequence works, `configure` arrives after
+  the first commit request (`1920x1005@1` fullscreen nested output and `943x1031@1` tiled
+  window observed), `ack_configure` before first buffer commit is accepted, and the panel is
+  rendered on the lock surface (screenshot captured from the host session with `grim` and
+  inspected). `locked` is delivered after the locked frame is presented (ready-fd gets `\n`
+  only then; `-f` parent exits 0 only then).
+* A second `zwaylocky` instance inside the locked nested session receives `finished` before
+  `locked`, prints `session lock denied (another locker may be active)` and exits 1 without
+  hanging; works for foreground and `-f` invocations.
+* SIGTERM while locked is ignored (process survives); Wayland EOF when the nested compositor
+  is killed exits without unlocking (compositor owns recovery; session gone with nested sway).
+* PAM worker thread/pipe flow verified live: wrong password via `wtype` (virtual keyboard)
+  returns `PAM_AUTH_ERR = 7` asynchronously and shows `Authentication failed — attempt 1`;
+  Esc clears the field; a temp `--pam-confdir` service with `pam_permit.so` authenticates,
+  sends `unlock_and_destroy`, syncs and exits 0 while the nested sway session stays alive.
+* `wl_keyboard.keymap`/`modifiers`/`key` (pressed and repeated) work; the real sway keymap
+  yields layout name `English (US)` (`xkb_keymap_layout_get_name`), shown in the footer.
+  wtype's virtual keyboard keymap reloads the seat keymap with an empty layout name, so the
+  indicator disappears during synthetic input (physical keyboard keeps it).
+* `wl_seat` capabilities create pointer+keyboard; pointer enter hides the cursor via
+  `wl_pointer.set_cursor(serial, NULL, 0, 0)`.
+* `--preview` renders the same Cairo/Pango code at 1920x1080@1x, 800x600@1x and 1280x720@2x;
+  `background.fill`/`fit`/`center`, dim overlay, alternate palettes/fonts, custom text logo
+  and all preview states were rendered and visually inspected; pixel/layout assertions pass
+  (`tools/visual_check.sh`).
+* `pam_start_confdir` argument order verified from the header: `(service, user, conv,
+  confdir, pamh)`; `pam_permit.so` at
+  `/nix/store/...-linux-pam-1.7.3/lib/security/pam_permit.so` works from a temp confdir.
+
+## Remaining live checks (real session / M5)
+
+* Real 1920x1080 sway session: `Super+Escape` / `zwaylocky-blur`, right password unlocks,
+  `swayidle` power-off chain ordering and `before-sleep`, resume/unlock. Requires the user
+  present (password) and enabling the NixOS module or `--pam-service swaylock`.
+* Caps Lock live indicator with a physical keyboard (preview/unit-tested, synthetic
+  `wtype -k Caps_Lock` did not toggle the lock state in the nested test).
+* Output hotplug/scale change during a real lock (code paths implemented; not exercised with
+  a second output/scale change on this single-output machine).
+* `repeat_info` values under sway (events parsed; repeat comes from compositor `state=2`).

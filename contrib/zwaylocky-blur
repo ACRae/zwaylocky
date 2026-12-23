@@ -1,0 +1,37 @@
+#!/bin/sh
+# zwaylocky-blur — lock the screen with a blurred screenshot of the current session.
+#
+# Drop-in replacement for swaylock-blur:
+#   bindsym $mod+Escape exec zwaylocky-blur
+#   exec swayidle -w timeout 3600 'zwaylocky-blur && swaymsg "output * power off"' \
+#       resume 'swaymsg "output * power on"' ... before-sleep 'zwaylocky-blur'
+#
+# Deps: grim (screenshot), imagemagick (magick blur), zwaylocky, pgrep (procps).
+# `zwaylocky -f` returns 0 only after the compositor confirmed the session is
+# locked, so the `&& swaymsg "output * power off"` chain is safe.
+#
+# Extra arguments are forwarded to zwaylocky, e.g.:
+#   zwaylocky-blur --pam-service swaylock
+set -eu
+
+# Already locked? Nothing to do. Running grim while the session is locked and
+# the output is powered off hangs forever (and would hold swayidle's inhibitor).
+if pgrep -x zwaylocky >/dev/null 2>&1; then
+    exit 0
+fi
+
+dir="${XDG_RUNTIME_DIR:-/tmp}"
+img="$dir/zwaylocky-bg.png"
+
+# Capture first, blur second; fall back to a plain solid color on any failure.
+if timeout 2 grim "$img" 2>/dev/null && [ -s "$img" ]; then
+    magick "$img" -blur 0x10 "$img" 2>/dev/null || rm -f "$img"
+else
+    rm -f "$img"
+fi
+
+if [ -s "$img" ]; then
+    exec zwaylocky -f "$@" -i "$img" -s fill
+fi
+
+exec zwaylocky -f "$@" -c 1e1e2e

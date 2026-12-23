@@ -329,6 +329,51 @@ Formatters: `{s}` strings, `{d}` integers, `{t}` enum/error tag, `{x}` hex, `{f}
   small limit fails on larger files (`StreamTooLong`), so inspect ELF headers with
   `openFile` + `readPositionalAll`.
 
+## Additional verified notes from zwaylocky
+
+* **Keywords as field names**: `align` and `error` are both Zig keywords; file-scope structs
+  cannot use them as unqualified field names. zwaylocky uses `text_align` (Row) and
+  `error_color` (ZON theme config) instead.
+* **Methods**: `pub fn foo(self: *T)` must be declared *inside* `struct` to be callable as
+  `x.foo()`; a file-scope function taking `self: *T` is not a method and yields "method
+  invocation only supports up to one level of implicit pointer dereferencing".
+* **`Init.environ_map`** is already a pointer (`*Environ.Map`): use `const env =
+  init.environ_map;` (not `&init.environ_map`).
+* **`std.posix.write` does not exist** in 0.17 (only `std.posix.read`). For a raw worker-thread
+  pipe use `std.os.linux.write(fd, ptr, len)` with a `checkSyscall` helper (EINTR retry), or an
+  `Io.Writer`. `std.posix.fork`/`setsid` are likewise absent: use `linux.pipe2(&fds,
+  .{ .NONBLOCK = true, .CLOEXEC = true })`, `linux.fork()`, `linux.setsid()` and `linux.close`
+  with the raw return/fd helpers from `wayland.zig`/`lock.zig`.
+* **`std.posix.poll` retries EINTR internally**; cap the timeout (~1 s) and check an
+  atomic stop flag each iteration so SIGTERM/SIGINT are still observed.
+* **Aligned pointer literals in tests**: `@ptrFromInt(0xdead)` requires an aligned address for
+  typed pointers; use `@ptrCast(&dummy)` instead.
+* **Cairo/Pango at output scale**: scale the `pango_font_description` size by the integer
+  output scale (`pango_font_description_get_size` + `set_size`/`set_absolute_size`; copy for
+  the larger clock font) and lay everything out in device pixels. This avoids relying on
+  Cairo CTM effects in `pango_layout_get_pixel_size`. Use `CAIRO_FORMAT_ARGB32` (0) for
+  `WL_SHM_FORMAT_ARGB8888` (0), `cairo_image_surface_create_from_png` with
+  `cairo_surface_status` for wallpapers, and `cairo_surface_write_to_png` for previews.
+* **Image backgrounds need `CAIRO_OPERATOR_OVER`**: painting a `fill`/`fit`/`center` image
+  with `CAIRO_OPERATOR_SOURCE` erases the letterbox area to transparent; paint the solid
+  background first, then `OVER` the image, then a `fillRectRgba` dim overlay.
+* **Block-art logo**: rendering `█` through Pango gives seams between cells and tall glyphs;
+  zwaylocky detects logo rows made only of `' '` and `U+2588` and paints filled Cairo squares
+  on a square grid (scaled down to fit narrow outputs). Other logo lines render via Pango.
+* **xkbcommon**: `XKB_STATE_MODS_LOCKED = 1 << 2`, `XKB_STATE_MODS_EFFECTIVE = 1 << 3`;
+  `xkb_state_mod_name_is_active(state, "Lock", locked)`, `xkb_state_key_get_one_sym`,
+  `xkb_keymap_num_layouts`, `xkb_keymap_layout_get_name(keymap, group)`. The active layout
+  index comes from the `wl_keyboard.modifiers` group argument; keycode = evdev + 8.
+  wlroots sends repeat events as `wl_keyboard.key` state `2` (`repeated`) — handle states 1
+  and 2; `repeat_info` is parsed but no client-side repeat timer is needed on sway.
+* **Linux-PAM 1.7.3**: externs `pam_start`, `pam_start_confdir(service, user, conv, confdir,
+  pamh)` (note argument order), `pam_authenticate`, `pam_end`; conversation allocates the
+  response array/strings with libc `calloc`/`malloc` and PAM frees them with `free`. Verified
+  live: `pam_authenticate` with `swaylock` service and wrong password returns
+  `PAM_AUTH_ERR = 7`; a temp confdir service using `pam_permit.so` unlocks the nested session.
+* **`--pam-confdir`** is a testing aid backed by `pam_start_confdir` (validates the service
+  file under the given directory in `main.zig`).
+
 ## Probe
 
 `tools/zig_probe.zig` is a hermetic `zig test` file covering the APIs above: entry-point

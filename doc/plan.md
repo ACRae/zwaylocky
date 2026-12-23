@@ -94,9 +94,9 @@ It locks through `ext-session-lock-v1` and authenticates through PAM asynchronou
 | D8 | Background: solid theme color by default; `-i/--image PATH` loads a PNG via Cairo; `-s/--scaling fill|fit|stretch|center`; config/CLI dim overlay (`0.0`–`0.9`); load failure logs and falls back to solid. No built-in capture/blur. `contrib/zwaylocky-blur` replaces `swaylock-blur` (pgrep guard, grim, magick blur, `zwaylocky -f -i ... -s fill`, fallback `-c`). | Built-in grim/screencopy; always blurred background. | Agreed with user; keeps locker small and compositor-agnostic; preserves the existing blurred-screenshot workflow via the wrapper. |
 | D9 | Authentication: libpam via extern declarations (`pam_start`, `pam_authenticate`, `pam_end`), `struct pam_conv` with conversation answering `PAM_PROMPT_ECHO_OFF` with the password and `PAM_PROMPT_ECHO_ON` with the username (other styles error/info ignored); auth runs on a detached worker thread per attempt with a fixed 256-byte password copy; result posted on a pipe (polled with Wayland fd); main thread clears/zeroes and unlocks on `PAM_SUCCESS`; failures map to a friendly message + attempt counter. Only `pam_authenticate` (no session/credential/account phase, matching swaylock). Empty password ignored by default. Input disabled while checking. | Forked helper, PAM via subprocess, synchronous PAM. | Verified PAM API/constants on this machine; worker thread keeps UI responsive; minimal privilege surface. |
 | D10 | PAM service default `zwaylocky`; `--pam-service NAME` override. NixOS module sets `security.pam.services.zwaylocky = { }` (standard `pam_unix` rules, identical mechanism to `programs.sway`'s `pam.swaylock`). Pre-check `/etc/pam.d/<service>` (or PAM start error) for a friendly message suggesting `--pam-service swaylock` / enabling the module. | Reuse `swaylock` service by default. | Own service avoids depending on swaylock's package; `--pam-service swaylock` available for immediate live testing on this machine. |
-| D11 | Input: compositor keymap from `wl_keyboard.keymap` → xkbcommon `xkb_keymap_new_from_string` (format 1 = text v1); keycode = evdev + 8; text via `xkb_state_key_get_utf8`, special keys via `xkb_state_key_get_one_sym` (Backspace, Return/KP_Enter, Escape); modifiers via `xkb_state_update_mask`; Caps Lock from the `Lock` modifier; layout name from `xkb_keymap_layout_get_name(active group)` (display name supplied by the keymap, no hardcoded mapping table). Editing: printable UTF-8 append (max 256 bytes), Backspace removes one codepoint, Esc or Ctrl+U clears the field, Ctrl+W deletes the last word, Enter submits; wl_keyboard repeat_info-driven repeat for Backspace/chars in M4. | Hardcoded keymap; keycode tables; manual language mapping. | Respects the user's active layouts/modifiers without locale magic; verified protocol/xkb APIs recorded in `doc/protocols.md`. |
+| D11 | Input: compositor keymap from `wl_keyboard.keymap` → xkbcommon `xkb_keymap_new_from_string` (format 1 = text v1); keycode = evdev + 8; text via `xkb_state_key_get_utf8`, special keys via `xkb_state_key_get_one_sym` (Backspace, Return/KP_Enter, Escape); modifiers via `xkb_state_update_mask`; Caps Lock from the `Lock` modifier; layout name from `xkb_keymap_layout_get_name(active group)` (display name supplied by the keymap, no hardcoded mapping table). Editing: printable UTF-8 append (max 255 bytes), Backspace removes one codepoint, Esc or Ctrl+U clears the field, Ctrl+W deletes the last word, Enter submits; wlroots repeat events (`wl_keyboard.key` state 2) are handled, `repeat_info` parsed. | Hardcoded keymap; keycode tables; manual language mapping. | Respects the user's active layouts/modifiers without locale magic; verified protocol/xkb APIs recorded in `doc/protocols.md`. |
 | D12 | Config: ZON parsed with `std.zon.parse.fromSlice` (same as i3status-zig), default path `$XDG_CONFIG_HOME/zwaylocky/config.zon` or `~/.config/zwaylocky/config.zon`, `-C/--config PATH`; CLI flags override config; invalid explicit config is an error. Fields: theme colors, font, logo lines/show_logo, UI toggles, time/date formats, background image/scaling/dim, pam_service, panel width override. | TOML/INI/JSON; CLI-only. | Native Zig parser, comments allowed, no deps, consistent with i3status-zig. |
-| D13 | CLI: `-f/--daemonize`, `--ready-fd FD`, `-i/--image PATH`, `-s/--scaling fill|fit|stretch|center`, `-c/--color HEX`, `-C/--config PATH`, `--pam-service NAME`, `-d/--debug`, `-h/--help`, `-v/--version`, plus developer flags `--preview PATH [--preview-size WxH] [--preview-scale N] [--preview-state STATE]` for offscreen PNG rendering without Wayland/PAM. Unknown args exit 2. | Minimal flags only; swaylock config-file compatibility. | Covers current swaylock-blur workflow and gives a fast visual test path; no TOML/swaylock-config emulation. |
+| D13 | CLI: `-f/--daemonize`, `--ready-fd FD`, `-i/--image PATH`, `-s/--scaling fill|fit|stretch|center`, `-c/--color HEX`, `-C/--config PATH`, `--pam-service NAME`, `--pam-confdir DIR` (testing aid using `pam_start_confdir`), `-d/--debug`, `-h/--help`, `-v/--version`, plus developer flags `--preview PATH [--preview-size WxH] [--preview-scale N] [--preview-state STATE]` for offscreen PNG rendering without Wayland/PAM. Unknown/invalid args exit 2. | Minimal flags only; swaylock config-file compatibility. | Covers current swaylock-blur workflow and gives a fast visual test path plus end-to-end PAM unlock tests with a temp `pam_permit` service; no TOML/swaylock-config emulation. |
 | D14 | Event loop: single-threaded poll over Wayland display fd + PAM result pipe + timeout to next clock tick/redraw; flush outgoing Wayland requests before poll; nonblocking reads; double-buffer per lock surface with `wl_buffer.release` flow control; redraw only on state change/auth result/output change/clock tick (next minute boundary, or every second if time format contains `%S`). | libwayland event loop; threads per surface; fixed tick. | Minimal, deterministic, idle-friendly; no locks on UI state; matches i3status-zig popup-loop experience. |
 | D15 | Multi-output: one lock surface per `wl_output`, identical centered UI on each (shared password/status state), shared keyboard events; wl_output scale → `wl_surface.set_buffer_scale` + scaled Cairo buffer; hotplug add/remove during lock; output removed destroys its lock surface. | Primary-output only; mirror via single surface. | `ext-session-lock-v1` expects surfaces for advertised outputs; cheap to support from the start; single output today. |
 | D16 | Nix: `flake.nix` with `nixpkgs` pinned to the same rev as the sibling projects; `packages.default` via `zigStdenv.mkDerivation` + `zig.hook` + `pkg-config`, `buildInputs` pango/cairo/glib/libxkbcommon/pam, `-Doptimize=ReleaseSafe`, tests in check phase; `devShells.default` with zig/pkg-config/libs + wayland-protocols; `nixosModules.default` exposing `programs.zwaylocky.{enable,package}` and defining `security.pam.services.zwaylocky = {}`. `build.zig` keeps pkg-config + `/nix/store` fallback discovery for plain `zig build`. | Separate packaging repo; home-manager module. | Matches existing projects; NixOS classic `/etc/nixos` setup (no home-manager); PAM service is the only OS integration needed. |
@@ -104,7 +104,7 @@ It locks through `ext-session-lock-v1` and authenticates through PAM asynchronou
 
 ## Architecture
 
-Target layout (M0 ships `src/main.zig`, build, flake and docs; the rest lands in M1–M5):
+Implemented layout (all modules below exist and are unit-tested):
 
 ```
 src/main.zig        entry point: CLI parsing, config loading, signals, daemonize/ready-fd, event loop
@@ -130,8 +130,11 @@ build.zig(+.zon)    build, pkg-config + /nix/store lib discovery, `zig build tes
 flake.nix(.lock)    package (zigStdenv + zig.hook, ReleaseSafe), devShell, NixOS module
 contrib/zwaylocky-blur  wrapper replacing swaylock-blur (pgrep guard, grim + magick + zwaylocky -f)
 tools/zig_probe.zig    hermetic Zig 0.17 API probe (`zig test tools/zig_probe.zig`)
-tools/visual_check.sh  render preview matrix, run pixel/layout checks, optionally nested-sway shot
-doc/                plan, milestones, protocols, zig-0.17, README
+tools/visual_check.sh  render the 15-image preview matrix and run pixel/layout checks
+tools/nested_check.sh  safe nested-sway live lock check (ready-fd, denial, screenshot)
+tools/nested-sway.config  minimal sway config for nested tests
+contrib/zwaylocky-blur  drop-in replacement for swaylock-blur (grim + magick + zwaylocky -f)
+doc/                plan, milestones, protocols, zig-0.17, README, preview.png
 ```
 
 Keep the file layout in the plan; if a decision changes it, update `doc/plan.md` first.
@@ -267,7 +270,10 @@ Default on 1920×1080, output scale 1, `JetBrainsMono Nerd Font 14`:
 
 The user explicitly asked for a testing phase that tests the code, checks the output, and
 prints the screen so we can see it works and looks correct. This is a first-class deliverable,
-not an afterthought.
+not an afterthought. Status: unit tests, preview matrix (`tools/visual_check.sh`), visual
+inspection of all states/sizes/configs/wallpapers, and live nested-sway lock/wrong-password/
+denial/daemonize/unlock tests (`tools/nested_check.sh` + manual `wtype`) are implemented and
+passing; only the real-session acceptance in M5 remains for the user to confirm.
 
 ### 1. Automated tests (every milestone)
 
@@ -309,8 +315,10 @@ not an afterthought.
 * **Visual inspection (required)**: open the PNGs (image viewer or the coding agent's image
   read capability), actually look at typography, logo alignment, box frame, spacing,
   contrast, centering and each state; fix issues and re-render. Record the inspected preview
-  as `doc/preview.png` for the README (M4). A green test suite without visual inspection does
-  not count as done.
+  as `doc/preview.png` for the README (done; the first Pango block-glyph render was replaced
+  with crisp Cairo block squares after visual review, and width-aware logo scaling was added
+  after the 800x600 preview showed clipping). A green test suite without visual inspection
+  does not count as done.
 
 ### 3. Live nested-sway testing (M1–M4)
 
