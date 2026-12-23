@@ -47,8 +47,8 @@ IME/Compose, animations, themes/asset files. See `doc/plan.md` for the full list
 * `doc/plan.md` — vision, goals, environment survey, decisions D1–D17, architecture, event
   loop, panel layout, security, testing and visual verification, risks.
 * `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
-  M0–M4 done (previews + nested-sway tests inspected); M5 code/docs/packaging done, real-session
-  acceptance and v0.1.0 tag pending user confirmation.**
+  M0–M5 done; v0.1.0 released at https://github.com/ACRae/zwaylocky (real-session acceptance to
+  be confirmed after NixOS install).**
 * `doc/protocols.md` — verified `ext-session-lock-v1`, Wayland core, PAM, xkbcommon,
   Cairo/Pango and sway/NixOS facts, plus items to verify live.
 * `doc/zig-0.17.md` — verified Zig 0.17 patterns, traps, build conventions (shared with
@@ -130,8 +130,8 @@ git status -sb
 git log --oneline
 ```
 
-No remote is configured yet. If pushing later to `ACRae/zwaylocky` and plain `git push` fails
-with a stale nix-store `gh` credential helper, push for that command only:
+Remote: `origin` = https://github.com/ACRae/zwaylocky (branch `master`, tag `v0.1.0`). If plain
+`git push` fails with a stale nix-store `gh` credential helper, push for that command only:
 
 ```sh
 git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' push
@@ -220,7 +220,8 @@ order: installed std source (`zig env` → `.std_dir`) → probe with `zig test`
 
 * `flake.nix` and `build.zig.zon` both carry `version` (currently `0.1.0`); when cutting a
   release, bump both, update `CHANGELOG.md`, commit, run `nix build .`, and tag. v0.1.0 is
-  intentionally not tagged yet: real-session acceptance with the user comes first.
+  released (tag + GitHub release); real-session acceptance is confirmed by the user after
+  installing from the flake/tag.
 * `flake.lock` is pinned to the same nixpkgs rev as i3status-zig/zingthingtray; keep it in
   sync unless intentionally updating (test the devShell afterwards).
 * The NixOS module defines `programs.zwaylocky.{enable,package}` and

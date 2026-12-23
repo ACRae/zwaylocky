@@ -18,7 +18,7 @@ release-mode builds are release checkpoints only, not part of the day-to-day loo
 | M2 | Cairo/Pango ly UI + keyboard input + offscreen preview | Rendered panel (logo, clock/date, user@host, password bullets+cursor, caps/layout/hints) matches preview; typing/editing works in nested sway; preview PNGs inspected | **done** |
 | M3 | Async PAM authentication + unlock | Nested sway: wrong password shows error + attempts, right password unlocks via `unlock_and_destroy`+sync; UI stays responsive; password buffers zeroed | **done** |
 | M4 | Visual verification phase + ZON config + ly polish | Preview matrix (states × sizes × scales × config variants) rendered, pixel-checked and **visually inspected**; image background, toggles, key repeat, hotplug/scale verified in nested sway | **done** (`doc/preview.png` committed; final user look review requested) |
-| M5 | Drop-in `swaylock-blur` replacement, packaging, v0.1.0 | Real session: `Super+Escape`, wrong/right password, swayidle chain (power-off after `locked`), before-sleep, already-locked guard; `nix build .`; README/AGENTS/CHANGELOG; tag v0.1.0 | **code/docs/packaging done; real-session acceptance + tag pending user** |
+| M5 | Drop-in `swaylock-blur` replacement, packaging, v0.1.0 | Real session: `Super+Escape`, wrong/right password, swayidle chain (power-off after `locked`), before-sleep, already-locked guard; `nix build .`; README/AGENTS/CHANGELOG; tag v0.1.0 | **done — v0.1.0 released** |
 
 ## M0 — Repository, build pipeline, NixOS dev setup and docs (done)
 
@@ -48,7 +48,7 @@ is not on the host PATH), `./zig-out/bin/zwaylocky --version` → `zwaylocky 0.1
 `zig fmt --check src build.zig tools`, `zig test tools/zig_probe.zig` (8/8 passed),
 `nix build .` release checkpoint.
 
-Status: done. Git repository initialized with the bootstrap commit; no remote created yet.
+Status: done. Git repository published at https://github.com/ACRae/zwaylocky (v0.1.0 tag).
 
 ## M1 — Wayland transport and `ext-session-lock-v1` lock lifecycle
 
@@ -228,4 +228,4 @@ Acceptance (with the user present, only after M1–M4 pass):
 * `nix build .` succeeds; README preview image matches the inspected screen; user look
   sign-off recorded before tagging.
 
-Status: code, packaging and docs done; real-session acceptance and git tag pending user confirmation. `contrib/zwaylocky-blur` mirrors the old wrapper with a `pgrep -x zwaylocky` guard, grim + magick blur, `-f` locked-ordering and solid fallback; full CLI implemented (daemonize, ready-fd, image/scaling/color, config, PAM service/confdir, debug, preview flags); action selector executes the power-menu commands (`systemctl suspend`/`poweroff`/`reboot`, `swaymsg exit`); `tools/nested_check.sh` automates the nested lock/ready-fd/second-instance/screenshot check; nested live tests verified action cycling with wtype and a safe logout execution that exited only the nested sway while the outer session stayed alive; 31 unit tests; NixOS module builds/evaluates; README/AGENTS/CHANGELOG/plan/protocols updated; `nix build .` passes. Remaining for the user on the real session: enable the module (or use `--pam-service swaylock`), review the redesigned look, test `zwaylocky-blur` from Super+Escape, right-password unlock, the swayidle 3600 s power-off chain and before-sleep (and optionally suspend/logout/reboot selector actions); then tag v0.1.0 (intentionally not tagged yet).
+Status: done — v0.1.0 released 2026-12-23 at https://github.com/ACRae/zwaylocky. `contrib/zwaylocky-blur` mirrors the old wrapper with a `pgrep -x zwaylocky` guard, grim + magick blur, `-f` locked-ordering and solid fallback; full CLI implemented (daemonize, ready-fd, image/scaling/color, config, PAM service/confdir, debug, preview flags); action selector executes the power-menu commands (`systemctl suspend`/`poweroff`/`reboot`, `swaymsg exit`); `tools/nested_check.sh` automates the nested lock/ready-fd/second-instance/screenshot check without global pgrep/pkill; nested live tests verified action cycling with wtype, wrong-password PAM error, `pam_permit` unlock, and a safe logout execution that exited only the nested sway while the outer session stayed alive; 31 unit tests; NixOS module builds/evaluates; README/AGENTS/CHANGELOG/plan/protocols updated; `nix build .` passes. Real-session acceptance (Super+Escape, right-password unlock, swayidle power-off chain and before-sleep) is to be confirmed by the user after installing via the NixOS instructions.

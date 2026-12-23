@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 — 2026-12-23 (pending real-session acceptance + tag)
+## v0.1.0 — 2026-12-23
 
 - `ext-session-lock-v1` Wayland screen locker with raw Wayland protocol client (no libwayland),
   per-output lock surfaces, configure/ack ordering, double-buffered ARGB8888 wl_shm buffers,
