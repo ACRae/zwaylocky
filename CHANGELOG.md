@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.3 — 2026-12-23
+
+- Reset the lock screen to the fresh unlock state immediately after confirming any non-unlock
+  action (`suspend`, `shutdown`, `logout`, `reboot`): clears password/error/auth state, re-enables
+  input and moves the selector back to `Unlock`. Waking from suspend now shows the ready unlock
+  screen instead of the stale suspend screen/status. Removed the now-unused action-status UI
+  state; failed actions surface as an error on the unlock screen.
+
 ## v0.1.2 — 2026-12-23
 
 - Remove the space before the colon in the labels (`Login:`, `Password:` instead of

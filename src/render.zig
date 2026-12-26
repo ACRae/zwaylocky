@@ -675,12 +675,14 @@ pub fn render(canvas: *Canvas, cfg: *const config.Config, state: *const ui.UiSta
                 const right_w = canvas.measure(.base, row.right_text).width;
                 const ty = verticalTextY(y, row_h, m.height);
                 if (left_w > 0) {
-                    const color: Rgb = if (state.action == .unlock) blk: {
-                        if (state.auth_state == .failed) break :blk palette.err;
-                        if (state.auth_state == .checking) break :blk palette.muted;
-                        if (state.caps_lock) break :blk palette.warning;
-                        break :blk palette.muted;
-                    } else if (state.action_status_error) palette.err else palette.muted;
+                    const color: Rgb = if (state.auth_state == .failed)
+                        palette.err
+                    else if (state.auth_state == .checking)
+                        palette.muted
+                    else if (state.caps_lock and state.action == .unlock)
+                        palette.warning
+                    else
+                        palette.muted;
                     canvas.drawText(.base, @floatFromInt(l.content_x), @floatFromInt(ty), row.text, color);
                 }
                 if (right_w > 0) {
@@ -849,7 +851,7 @@ test "failed and caps states render their accent colors" {
     {
         // Non-unlock action: the password row is hidden, so the accent cursor
         // block disappears from the row below the login line.
-        var state: ui.UiState = .{ .action = .@"suspend", .action_status = "Suspending…" };
+        var state: ui.UiState = .{ .action = .@"suspend" };
         var canvas = try Canvas.init(alloc, pixels.ptr, w, h, 1, cfg.font, cfg.font_size);
         const fonts_ok = canvas.fonts_ok;
         render(&canvas, &cfg, &state, texts);

@@ -31,29 +31,6 @@ pub fn actionLabel(a: Action, uppercase: bool) []const u8 {
     };
 }
 
-pub fn actionStatusText(a: Action, uppercase: bool) []const u8 {
-    if (uppercase) {
-        return switch (a) {
-            .unlock => "",
-            .@"suspend" => "Suspending…",
-            .shutdown => "Shutting Down…",
-            .logout => "Logging Out…",
-            .reboot => "Rebooting…",
-        };
-    }
-    return switch (a) {
-        .unlock => "",
-        .@"suspend" => "suspending…",
-        .shutdown => "shutting down…",
-        .logout => "logging out…",
-        .reboot => "rebooting…",
-    };
-}
-
-pub fn actionFailedText(uppercase: bool) []const u8 {
-    return if (uppercase) "Action Failed To Start" else "action failed to start";
-}
-
 fn isAsciiLetter(c: u8) bool {
     return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z');
 }
@@ -147,8 +124,6 @@ pub const UiState = struct {
     caps_lock: bool = false,
     input_disabled: bool = false,
     action: Action = .unlock,
-    action_status: []const u8 = "",
-    action_status_error: bool = false,
 
     pub fn passwordText(self: *const UiState) []const u8 {
         return self.password[0..self.password_len];
@@ -196,19 +171,25 @@ pub const UiState = struct {
         return true;
     }
 
+    /// Reset the lock screen to a fresh unlock state after triggering an action
+    /// (suspend/shutdown/logout/reboot), so resuming shows the unlock screen again.
+    pub fn resetForAction(self: *UiState) void {
+        self.clearPassword();
+        self.auth_state = .idle;
+        self.error_message = "";
+        self.input_disabled = false;
+        self.action = .unlock;
+    }
+
     pub fn handleKey(self: *UiState, key: KeyInput) KeyOutcome {
         if (self.input_disabled) return .ignored;
 
         if (key.keysym == keysym_left) {
             self.action = prevAction(self.action);
-            self.action_status = "";
-            self.action_status_error = false;
             return .changed;
         }
         if (key.keysym == keysym_right) {
             self.action = nextAction(self.action);
-            self.action_status = "";
-            self.action_status_error = false;
             return .changed;
         }
         if (key.keysym == keysym_return or key.keysym == keysym_kp_enter) {
@@ -223,8 +204,6 @@ pub const UiState = struct {
             if (key.repeat) return .ignored;
             if (self.action != .unlock) {
                 self.action = .unlock;
-                self.action_status = "";
-                self.action_status_error = false;
                 return .changed;
             }
             const had_state = self.password_len > 0 or self.auth_state == .failed;
@@ -386,8 +365,6 @@ pub fn buildRows(cfg: *const config.Config, state: *const UiState, texts: RowTex
         } else if (cfg.ui.show_caps and state.caps_lock) {
             status_text = if (cfg.ui.uppercase) "Caps Lock Is On" else "caps lock is on";
         }
-    } else if (state.action_status.len > 0) {
-        status_text = state.action_status;
     }
 
     // Status messages share the bottom row with the keyboard-layout indicator:
@@ -516,8 +493,6 @@ test "action selector cycles and confirms non-unlock actions" {
     // Enter on a non-unlock action confirms it, repeats are ignored.
     try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .keysym = keysym_return, .repeat = true }));
     try std.testing.expectEqual(KeyOutcome.confirm_action, s.handleKey(.{ .keysym = keysym_return }));
-    s.action_status = "Rebooting…";
-    s.action_status_error = false;
 
     // Password editing is ignored while a non-unlock action is selected.
     try std.testing.expectEqual(KeyOutcome.ignored, s.handleKey(.{ .text = "x" }));
@@ -528,7 +503,6 @@ test "action selector cycles and confirms non-unlock actions" {
     // Esc switches back to unlock; second Esc clears the password.
     try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_escape }));
     try std.testing.expectEqual(Action.unlock, s.action);
-    try std.testing.expectEqual(@as(usize, 0), s.action_status.len);
     try std.testing.expectEqual(KeyOutcome.changed, s.handleKey(.{ .keysym = keysym_escape }));
     try std.testing.expectEqual(@as(usize, 0), s.password_len);
 
@@ -566,15 +540,6 @@ test "action names, status text and wrap helpers" {
     try std.testing.expectEqualStrings("Unlock", actionLabel(.unlock, true));
     try std.testing.expectEqualStrings("Shutdown", actionLabel(.shutdown, true));
     try std.testing.expectEqualStrings("shutdown", actionLabel(.shutdown, false));
-    try std.testing.expectEqualStrings("Suspending…", actionStatusText(.@"suspend", true));
-    try std.testing.expectEqualStrings("Shutting Down…", actionStatusText(.shutdown, true));
-    try std.testing.expectEqualStrings("Logging Out…", actionStatusText(.logout, true));
-    try std.testing.expectEqualStrings("Rebooting…", actionStatusText(.reboot, true));
-    try std.testing.expectEqualStrings("", actionStatusText(.unlock, true));
-    try std.testing.expectEqualStrings("suspending…", actionStatusText(.@"suspend", false));
-    try std.testing.expectEqualStrings("shutting down…", actionStatusText(.shutdown, false));
-    try std.testing.expectEqualStrings("logging out…", actionStatusText(.logout, false));
-    try std.testing.expectEqualStrings("rebooting…", actionStatusText(.reboot, false));
     var a: Action = .unlock;
     var n: usize = 0;
     while (n < 5) : (n += 1) {
@@ -629,16 +594,14 @@ test "rows follow the mockup layout and toggles" {
 
     // Action views keep the same rows; only the action label/status change.
     s.action = .@"suspend";
-    s.action_status = actionStatusText(.@"suspend", true);
     const suspend_rows = buildRows(&cfg, &s, texts, &scratch).slice();
     try std.testing.expectEqual(expected.len, suspend_rows.len);
     try std.testing.expectEqualStrings("Suspend", suspend_rows[3].text);
-    try std.testing.expectEqualStrings("Suspending…", suspend_rows[9].text);
+    try std.testing.expectEqualStrings("", suspend_rows[9].text);
     try std.testing.expectEqual(RowKind.password, suspend_rows[7].kind);
 
     // Caps warning in status row.
     s.action = .unlock;
-    s.action_status = "";
     s.caps_lock = true;
     const caps_rows = buildRows(&cfg, &s, texts, &scratch).slice();
     try std.testing.expectEqualStrings("Caps Lock Is On", caps_rows[9].text);
@@ -670,10 +633,9 @@ test "rows follow the mockup layout and toggles" {
     try std.testing.expectEqualStrings("authentication failed", low_failed[9].text);
     low_state.auth_state = .idle;
     low_state.action = .shutdown;
-    low_state.action_status = actionStatusText(.shutdown, false);
     const low_action = buildRows(&low_cfg, &low_state, texts, &scratch).slice();
     try std.testing.expectEqualStrings("shutdown", low_action[3].text);
-    try std.testing.expectEqualStrings("shutting down…", low_action[9].text);
+    try std.testing.expectEqualStrings("", low_action[9].text);
 
     // Minimal config hides the extras and the footer.
     var min_cfg: config.Config = .{};
@@ -704,7 +666,6 @@ test "preview states" {
     var s3: UiState = .{};
     applyPreviewState(&s3, &cfg3, .shutdown);
     try std.testing.expectEqual(Action.shutdown, s3.action);
-    try std.testing.expectEqualStrings("", s3.action_status);
 
     try std.testing.expectEqual(PreviewState.failed, parsePreviewState("failed").?);
     try std.testing.expectEqual(PreviewState.unlock, parsePreviewState("idle").?);
@@ -720,4 +681,22 @@ test "case helpers" {
     try std.testing.expectEqualStrings("Caps Lock Is On", titleCaseInto(&buf, "caps lock is on"));
     try std.testing.expectEqualStrings("Auth Service Unavailable", titleCaseInto(&buf, "auth service unavailable"));
     try std.testing.expectEqualStrings("Too Many Attempts", titleCaseInto(&buf, "too many attempts"));
+}
+
+test "resetForAction returns to a fresh unlock screen" {
+    var s: UiState = .{};
+    _ = s.appendText("secret");
+    s.auth_state = .failed;
+    s.error_message = "authentication failed";
+    s.action = .@"suspend";
+    s.caps_lock = true;
+    s.input_disabled = true;
+    s.resetForAction();
+    try std.testing.expectEqual(Action.unlock, s.action);
+    try std.testing.expectEqual(@as(usize, 0), s.password_len);
+    try std.testing.expectEqual(AuthState.idle, s.auth_state);
+    try std.testing.expectEqualStrings("", s.error_message);
+    try std.testing.expect(!s.input_disabled);
+    try std.testing.expect(s.caps_lock);
+    for (s.password) |b| try std.testing.expectEqual(@as(u8, 0), b);
 }

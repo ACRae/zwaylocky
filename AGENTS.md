@@ -9,7 +9,7 @@ replaces the `swaylock` + `swaylock-blur` setup on this NixOS + sway machine wit
 hard-edged TUI panel over a solid Catppuccin Mocha background or optional blurred PNG:
 big block-ASCII clock (Cairo squares), date, `< action >` selector (unlock, suspend, shutdown,
 logout, reboot), fixed `login: user@host`, a `password:` row shown only in unlock mode,
-bottom row with status messages left (Caps Lock/checking/errors/action status) and the
+bottom row with status messages left (Caps Lock/checking/errors) and the
 keyboard-layout indicator right, vertically centered on one line (no key hints). It locks via
 `ext-session-lock-v1` and authenticates via PAM on a worker thread.
 
@@ -48,7 +48,7 @@ IME/Compose, animations, themes/asset files. See `doc/plan.md` for the full list
 * `doc/plan.md` — vision, goals, environment survey, decisions D1–D17, architecture, event
   loop, panel layout, security, testing and visual verification, risks.
 * `doc/milestones.md` — roadmap M0–M5, deliverables and acceptance checks. **Current state:
-  M0–M5 done; v0.1.2 released at https://github.com/ACRae/zwaylocky (real-session acceptance to
+  M0–M5 done; v0.1.3 released at https://github.com/ACRae/zwaylocky (real-session acceptance to
   be confirmed after NixOS install).**
 * `doc/protocols.md` — verified `ext-session-lock-v1`, Wayland core, PAM, xkbcommon,
   Cairo/Pango and sway/NixOS facts, plus items to verify live.
@@ -65,7 +65,7 @@ src/config.zig      ZON config + defaults/validation: theme palette, font + font
                     (including uppercase), clock/date formats, background image/scaling/dim,
                     pam service/confdir, panel/selector width
 src/ui.zig          pure UI state: password editing, action selector cycling/confirm,
-                    error/caps/action status, clock formatting + tick scheduling, row model,
+                    error/caps status, clock formatting + tick scheduling, row model,
                     preview states
 src/render.zig      Cairo/Pango renderer: background (solid/PNG+dim), single-line panel, block-
                     ASCII clock (Cairo squares), date, < action > selector, fixed login, unlock-
@@ -131,7 +131,7 @@ git status -sb
 git log --oneline
 ```
 
-Remote: `origin` = https://github.com/ACRae/zwaylocky (branch `master`, tag `v0.1.2`). If plain
+Remote: `origin` = https://github.com/ACRae/zwaylocky (branch `master`, tag `v0.1.3`). If plain
 `git push` fails with a stale nix-store `gh` credential helper, push for that command only:
 
 ```sh
@@ -220,7 +220,7 @@ order: installed std source (`zig env` → `.std_dir`) → probe with `zig test`
 ## Nix / flake notes
 
 * `flake.nix` and `build.zig.zon` both carry `version` (currently `0.1.0`); when cutting a
-  release, bump both, update `CHANGELOG.md`, commit, run `nix build .`, and tag. v0.1.2 is
+  release, bump both, update `CHANGELOG.md`, commit, run `nix build .`, and tag. v0.1.3 is
   released (tag + GitHub release); real-session acceptance is confirmed by the user after
   installing from the flake/tag.
 * `flake.lock` is pinned to the same nixpkgs rev as i3status-zig/zingthingtray; keep it in

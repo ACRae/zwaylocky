@@ -33,18 +33,21 @@ Mocha by default or an optional blurred PNG. Authentication uses PAM asynchronou
   * `password:` row (one aligned `*` per character + block cursor) shown **only when unlock
     is selected**; other actions hide it while keeping the panel size stable. Holding
     Backspace repeats using sway's `repeat_info` (40 Hz / 250 ms on this machine);
-  * bottom row: status messages (`Caps Lock Is On`, `Checking…`, PAM errors,
-    action status) on the left and the active keyboard-layout indicator (`English (US)`) on
-    the right, vertically centered on the same line. No key hints. Equal full-line vertical
-    spacing separates login, password and this bottom row.
+  * bottom row: status messages (`Caps Lock Is On`, `Checking…`, PAM errors) on the left and
+    the active keyboard-layout indicator (`English (US)`) on the right, vertically centered on
+    the same line. No key hints. Equal full-line vertical spacing separates login, password
+    and this bottom row.
 * **Actions** match the existing power-menu commands:
   * `unlock`: Enter submits the password through PAM; Esc/Ctrl+U clears; Ctrl+W deletes a word.
   * `suspend`: `systemctl suspend` (the lock stays active across suspend/resume).
   * `shutdown`: `systemctl poweroff`.
   * `logout`: `swaymsg exit`.
   * `reboot`: `systemctl reboot`.
-  * Esc while a non-unlock action is selected returns to `unlock`; typing/Backspace are
-    ignored outside unlock mode; repeated Enter/Esc events are ignored.
+  * Confirming a non-unlock action immediately resets the screen to a fresh `unlock` state
+    (empty password, selector on `unlock`), so resuming from suspend shows the ready unlock
+    screen instead of the action screen; a failed action is shown as an error on the unlock
+    screen. Esc while a non-unlock action is selected returns to `unlock`; typing/Backspace
+    are ignored outside unlock mode; repeated Enter/Esc events are ignored.
 * **Catppuccin Mocha defaults**: `#1e1e2e` base, `#181825` panel, blue border/clock/cursor/
   layout `#89b4fa`, text `#cdd6f4`, muted `#7f849c`, red errors, yellow warnings. Font/colors
   are configurable in ZON.

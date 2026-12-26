@@ -232,13 +232,15 @@ pub const Lock = struct {
             .reboot => self.spawnDetached("systemctl", "reboot"),
             .unlock => false,
         };
+        self.state.resetForAction();
+        self.repeat_key = 0;
         if (started) {
-            self.state.action_status = ui.actionStatusText(action, self.cfg.ui.uppercase);
-            self.state.action_status_error = false;
-            self.debug("action requested: {s}", .{ui.actionName(action)});
+            self.debug("action requested: {s}; reset to unlock", .{ui.actionName(action)});
         } else {
-            self.state.action_status = ui.actionFailedText(self.cfg.ui.uppercase);
-            self.state.action_status_error = true;
+            // Surface a failed action on the unlock screen like an auth error.
+            self.state.auth_state = .failed;
+            self.state.error_message = "action failed to start";
+            self.debug("action failed to start: {s}", .{ui.actionName(action)});
         }
         self.markDirty();
     }
