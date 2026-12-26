@@ -113,6 +113,7 @@ fn discoverLibDirs(b: *std.Build) []LibDir {
     // locate the 64-bit *-dev .pc files in /nix/store directly.
     var result: std.ArrayList(LibDir) = .empty;
     for (pc_files, 0..) |pc_name, idx| {
+        var found = false;
         const cmd = std.mem.concat(alloc, u8, &.{
             "find /nix/store -maxdepth 5 -name '",
             pc_name,
@@ -136,10 +137,43 @@ fn discoverLibDirs(b: *std.Build) []LibDir {
                     if (!duplicate) {
                         result.append(alloc, .{ .dir = dir, .marker = lib_markers[idx] }) catch @panic("OOM");
                     }
+                    found = true;
                     break;
                 }
             },
             else => {},
+        }
+        // The .pc files can disappear when the Nix store is garbage-collected;
+        // fall back to locating the shared-library marker itself in any *-dev/out
+        // store path's lib/ directory.
+        if (!found) {
+            const find_lib = std.mem.concat(alloc, u8, &.{
+                "find /nix/store -maxdepth 4 -path '*/lib/",
+                lib_markers[idx],
+                "' 2>/dev/null || true",
+            }) catch @panic("OOM");
+            switch (b.runFallible(&.{ "/bin/sh", "-c", find_lib }, .{ .stderr_behavior = .ignore })) {
+                .success => |out| {
+                    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+                    while (lines.next()) |marker_path| {
+                        if (!isElf64Shared(io, marker_path)) continue;
+                        const slash = std.mem.lastIndexOfScalar(u8, marker_path, '/') orelse continue;
+                        const dir = marker_path[0..slash];
+                        var duplicate = false;
+                        for (result.items) |existing| {
+                            if (std.mem.eql(u8, existing.dir, dir)) {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate) {
+                            result.append(alloc, .{ .dir = dir, .marker = lib_markers[idx] }) catch @panic("OOM");
+                        }
+                        break;
+                    }
+                },
+                else => {},
+            }
         }
     }
     if (result.items.len == 0) {
