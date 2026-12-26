@@ -14,6 +14,9 @@ bin=zig-out/bin/zwaylocky
 out=zig-out/preview
 rm -rf "$out"
 mkdir -p "$out"
+# Render the built-in defaults, unaffected by the user's ~/.config/zwaylocky/config.zon.
+export XDG_CONFIG_HOME="$out/xdg"
+mkdir -p "$XDG_CONFIG_HOME"
 
 render() {
     local name=$1 state=$2 size=$3 scale=$4
