@@ -156,7 +156,11 @@ pub const Lock = struct {
         const now_ms = Io.Clock.real.now(self.io).toMilliseconds();
         self.clock_text = ui.formatDateTime(&self.clock_buf, self.cfg.time_format, now_ms);
         self.date_text = ui.formatDateTime(&self.date_buf, self.cfg.date_format, now_ms);
-        self.next_tick_ms = ui.nextTickMs(Io.Clock.awake.now(self.io).toMilliseconds(), self.cfg.time_format);
+        // Wall-clock scheduling: Io.Clock.awake is monotonic and pauses during
+        // system suspend, so after wake it would leave the clock stale for up
+        // to a minute. Real time advances across suspend; the poll loop's 1 s
+        // cap then picks up the missed minute boundary right after wake.
+        self.next_tick_ms = ui.nextTickMs(now_ms, self.cfg.time_format);
     }
 
     fn currentTexts(self: *const Lock) ui.RowTexts {
@@ -860,8 +864,8 @@ pub const Lock = struct {
 
     fn runLoop(self: *Lock) !void {
         while (!self.done) {
-            const now = Io.Clock.awake.now(self.io).toMilliseconds();
-            if (now >= self.next_tick_ms) {
+            const real_now = Io.Clock.real.now(self.io).toMilliseconds();
+            if (real_now >= self.next_tick_ms) {
                 self.refreshClock();
                 if (self.cfg.ui.show_clock or self.cfg.ui.show_date) self.markDirty();
             }
@@ -872,10 +876,10 @@ pub const Lock = struct {
             }
             self.drawPending();
 
-            const now_loop = Io.Clock.awake.now(self.io).toMilliseconds();
-            var timeout_i64: i64 = @max(0, @min(1000, self.next_tick_ms - now_loop));
+            const awake_now = Io.Clock.awake.now(self.io).toMilliseconds();
+            var timeout_i64: i64 = @max(0, @min(1000, self.next_tick_ms - real_now));
             if (self.repeat_key != 0) {
-                const rep_timeout = self.repeat_due_ms - now_loop;
+                const rep_timeout = self.repeat_due_ms - awake_now;
                 if (rep_timeout < timeout_i64) timeout_i64 = @max(0, rep_timeout);
             }
             var fds = [_]std.posix.pollfd{

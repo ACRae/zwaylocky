@@ -569,6 +569,9 @@ test "time formatting and tick scheduling" {
     try std.testing.expect(!containsSeconds("%H:%M"));
     try std.testing.expectEqual(@as(i64, 60000), nextTickMs(1500, "%H:%M"));
     try std.testing.expectEqual(@as(i64, 2000), nextTickMs(1500, "%H:%M:%S"));
+    // Epoch-scale wall-clock timestamps (used by the lock loop across suspend).
+    try std.testing.expectEqual(@as(i64, 1797460380000), nextTickMs(1797460341000, "%H:%M"));
+    try std.testing.expectEqual(@as(i64, 1797460342000), nextTickMs(1797460341000, "%H:%M:%S"));
     try std.testing.expectEqualStrings("acrae@nixos", formatUserHost(&buf, "acrae", "nixos"));
 }
 

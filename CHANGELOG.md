@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.4 — 2026-12-23
+
+- Fix clock/date staleness after system suspend: clock tick scheduling now uses the wall
+  clock (`Io.Clock.real`) instead of the monotonic clock, which pauses during suspend. On
+  wake the next loop iteration (within the existing ≤1 s poll cap) sees the elapsed minute
+  and re-renders immediately instead of waiting up to a minute.
+
 ## v0.1.3 — 2026-12-23
 
 - Reset the lock screen to the fresh unlock state immediately after confirming any non-unlock
